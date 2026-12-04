@@ -1,5 +1,10 @@
 # Médiathèque — journal des nouveautés
 
+## v0.16.1 — 2026-12-04
+- Sans réseau : l’appli ne reste plus sur un écran blanc ou un chargement sans fin (copie de secours au bout de 3 s si le réseau est faible ; Firebase gardé d’une version à l’autre ; tout premier lancement hors ligne : appli vide + bandeau « Hors ligne »).
+- Quitter une fiche modifiée (retour, croix, toucher à côté) demande « Enregistrer / Ne pas enregistrer / Continuer à modifier ».
+- Touche retour d’Android : ferme d’abord la fenêtre ouverte (fiche, menu, Notes…), puis remonte jusqu’à l’accueil.
+
 ## v0.16.0 — 2026-11-21
 - **Jeux : 2 modes seulement**, Boîtes ou Cartouches (plus de mode Affiches, plus de réglage « Formes »). L'image d'un jeu, c'est sa boîte, dans les listes comme dans la fiche ; pour un jeu PC acheté en démat, sa boîte c'est son affiche. « Choisir l'image » d'un jeu : Boîte ou Cartouche.
 - **Excel : les vraies images dans les cases** (Affiche ; pour les jeux, Boîte et Cartouche), avec le lien à côté. Feuille Jeux : plus de colonnes « Affiche », « Image » ni « Affiche choisie ».

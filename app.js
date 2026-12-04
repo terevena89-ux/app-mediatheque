@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.16.0";
+const VERSION = "v0.16.1";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 const TYPES = [
@@ -525,8 +525,10 @@ function effacerMedias(ids) {
     lot.commit().catch(erreurEcriture);
   }
 }
+let videHorsLigne = false;  // 1er lancement sans réseau : réglages pas encore reçus
 function sauverDonnees() {
   if (MODE_DEMO) { sauverDemo(); return; }
+  if (videHorsLigne) return;   // écraserait mes vrais réglages au retour du réseau
   setDoc(refDonnees(), { ...donnees, maj: serverTimestamp() }).catch(erreurEcriture);
 }
 function sauverDemo() {
@@ -574,10 +576,19 @@ function demarrerFirebase() {
       if (!snap.exists()) {
         // Première utilisation : on crée les réglages de départ (seulement si la réponse
         // vient du serveur, pour ne jamais écraser mes données en étant hors ligne)
-        if (snap.metadata.fromCache) return;
-        donnees = normaliserDonnees({});
-        sauverDonnees();
+        if (snap.metadata.fromCache) {
+          // Hors ligne et rien en mémoire : appli vide + bandeau, au lieu d'attendre sans fin
+          if (chargeDonnees) return;
+          videHorsLigne = true; GardeFiche.horsLigne(true);
+          donnees = normaliserDonnees({});
+          chargeMedias = true;   // les fiches arriveront avec le réseau
+        } else {
+          videHorsLigne = false; GardeFiche.horsLigne(false);
+          donnees = normaliserDonnees({});
+          sauverDonnees();
+        }
       } else {
+        if (videHorsLigne) { videHorsLigne = false; GardeFiche.horsLigne(false); }
         donnees = normaliserDonnees(snap.data());
         NotesIdees.maj(donnees.idees);
         if (!snap.data().supportsJeux && !snap.metadata.fromCache) sauverDonnees();   // nouvelle liste de supports enregistrée une fois
@@ -588,7 +599,7 @@ function demarrerFirebase() {
     }, erreurLecture);
     onSnapshot(collection(db, "users", uid, NOM_APPLI, "donnees", "medias"), { includeMetadataChanges: true }, snap => {
       metaMedias = snap.metadata; majSynchro();
-      if (snap.empty && snap.metadata.fromCache && !chargeMedias) return;
+      if (snap.empty && snap.metadata.fromCache && !chargeMedias && navigator.onLine) return;   // hors ligne : appli vide plutôt qu'attente
       medias = new Map(snap.docs.map(d => [d.id, normaliser(d.id, d.data())]));
       chargeMedias = true;
       rafraichir();
@@ -677,6 +688,17 @@ let ficheAffichee = null;   // id de la fiche ouverte (pour ne l'animer qu'à l'
 
 function router() {
   if (!pret()) return;
+  // On quitte « Modifier » après avoir changé quelque chose (retour, Annuler, fond…) : on remet son adresse et on demande
+  if (brouillon?.hash && !sortieModif && $("voile").dataset.quoi === "modifier" && lireAdresse().fenetre !== "modifier"
+      && photoModif() !== brouillon.photo) {
+    history.pushState(null, "", brouillon.hash);
+    GardeFiche.demander().then(r => {
+      if (r === "enregistrer") enregistrerModif();
+      else if (r === "jeter") { sortieModif = true; history.back(); }
+    });
+    return;
+  }
+  sortieModif = false;
   const avant = adresse;
   adresse = lireAdresse();
   if (avant.fiche !== adresse.fiche) { ui.ajoutPassage = false; ui.per = null; ui.perSaison = null; ui.vaOnglet = "proches"; ui.vaOuvert = false; }
@@ -1668,6 +1690,7 @@ function petiteFenetre({ titre, texte = "", champ = null, ok = "OK", danger = fa
       <div class="dm-btns"><button type="button" class="btn" data-dm="non">Annuler</button><button type="submit" class="btn ${danger ? "rouge" : "pri"}">${echapper(ok)}</button></div></form>`;
     document.body.appendChild(v);
     demandeOuverte = { v, resolve, vide: champ ? null : false };
+    demandeOuverte.jeton = GardeFiche.ouvrir(() => { fermerDemande(null); return true; });   // retour = Annuler
     const input = v.querySelector(".dm-champ");
     // (les clics et touches restent dans la fenêtre : rien ne doit toucher la fiche en dessous)
     v.addEventListener("click", async e => {
@@ -1687,8 +1710,9 @@ function petiteFenetre({ titre, texte = "", champ = null, ok = "OK", danger = fa
 }
 function fermerDemande(valeur) {
   if (!demandeOuverte) return;
-  const { v, resolve, vide } = demandeOuverte;
+  const { v, resolve, vide, jeton } = demandeOuverte;
   demandeOuverte = null;
+  GardeFiche.fermer(jeton);
   v.remove();
   resolve(valeur === null || valeur === undefined ? vide : valeur);
 }
@@ -1847,7 +1871,12 @@ function ouvrirModifier(m) {
     <label class="champ"><span>${m.type === "livre" ? "Auteur" : m.type === "jeu" ? "Studio" : m.type === "serie" ? "Chaîne / plateforme" : "Réalisation"}</span><input id="mo-createur" value="${echapper(m.createur)}" autocomplete="off"></label>
     <label class="champ"><span>Genres (séparés par des virgules)</span><input id="mo-genres" value="${echapper(m.genres.join(", "))}" autocomplete="off"></label>
     <div class="fbas"><button class="btn" data-action="fermer">Annuler</button><button class="btn pri" data-action="enregistrer-modif">Enregistrer</button></div></div>`);
+  brouillon.hash = location.hash;
+  brouillon.photo = photoModif();
 }
+// Empreinte de « Modifier » : sert à demander « Enregistrer ? » en quittant (voir router)
+const photoModif = () => GardeFiche.photo($("voile"), brouillon.miniatureChoisie);
+let sortieModif = false;   // « Ne pas enregistrer » choisi : on laisse partir
 // « Chercher l'affiche » : affiches trouvées en ligne pour ce titre, on touche la bonne
 async function chercherAffiche() {
   const zone = $("mo-res");
@@ -1876,6 +1905,7 @@ function enregistrerModif() {
     afficheChoisie: m.afficheChoisie || changeImage || brouillon.miniatureChoisie !== undefined
   }));
   ecrireMedia(m);
+  brouillon.hash = null;   // enregistré : plus rien à demander en partant
   vaCache.delete(m.id);   // titre ou créateur ont pu changer : on recherchera les suggestions
   if (changeImage && image && brouillon.miniatureChoisie === undefined) copierImage(image).then(mini => {
     if (mini && medias.get(m.id)) { medias.get(m.id).miniature = mini; medias.get(m.id).mq = 2; ecrireMedia(medias.get(m.id)); rafraichir(); }
@@ -1979,13 +2009,14 @@ function ouvrirMenu(ancre, items, choisir, { classe = "" } = {}) {
   if (y + h > innerHeight - 8) y = Math.max(8, r.top - h - 6);
   el.style.left = x / z + "px"; el.style.top = y / z + "px";
   el.style.transformOrigin = `${(r.left - x) / z + 20}px ${y > r.top ? 0 : h / z}px`;
-  menu = { el, items, choisir, ancre };
+  menu = { el, items, choisir, ancre, jeton: GardeFiche.ouvrir(() => { fermerMenu(true); return true; }) };   // retour = ferme le menu
   animer(el, [{ opacity: 0, transform: "scale(.92) translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: DOUX });
   [...el.querySelectorAll("button")].forEach((b, i) => animer(b, [{ opacity: 0, transform: "translateX(-6px)" }, { opacity: 1, transform: "none" }], { duration: 220, delay: 30 + i * 30, easing: DOUX, fill: "backwards" }));
 }
 function fermerMenu(tout_de_suite) {
   if (!menu) return;
   const el = menu.el;
+  GardeFiche.fermer(menu.jeton);
   menu = null;
   document.querySelector(".dtitre")?.classList.remove("ouvert");
   if (tout_de_suite || !animOK()) { el.hidden = true; return; }
@@ -2163,11 +2194,13 @@ function ouvrirAfficheSaga(s) {
     <div class="aff-grille" id="saga-grille">${grille(choix)}<div class="aff-attente">Recherche…</div></div>
     <div class="deux aff-bas"><button class="btn" data-saga-aff="${s.id}" data-url="">Celle du tome 1</button><button class="btn" data-action="saga-aff-fermer">Fermer</button></div></div>`;
   v2.hidden = false;
+  jetonSaga = GardeFiche.ouvrir(() => { fermerVoile2(); return true; });
   chercherAffiches(s.type === "court" ? "film" : s.type, s.nom).catch(() => []).then(urls => {
     if ($("saga-grille")) $("saga-grille").innerHTML = grille([...new Set([...choix, ...urls])]);
   });
 }
-function fermerVoile2() { const v2 = $("voile2"); v2.hidden = true; v2.innerHTML = ""; v2.dataset.quoi = ""; }
+let jetonSaga = null;
+function fermerVoile2() { const v2 = $("voile2"); v2.hidden = true; v2.innerHTML = ""; v2.dataset.quoi = ""; GardeFiche.fermer(jetonSaga); jetonSaga = null; }
 // Menu ⋯ de la fiche › « Saga… » : ranger la fiche dans une saga, en sortir, changer son numéro
 function menuSagaFiche(el, m) {
   const sagas = donnees.sagas.filter(s => s.type === m.type).sort((a, b) => collFr.compare(a.nom, b.nom));
