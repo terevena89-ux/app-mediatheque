@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.16.1";
+const VERSION = "v0.17.0";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 const TYPES = [
@@ -279,6 +279,8 @@ function normaliser(id, d) {
     // « ? » : je ne peux pas noter pour l'instant (le mode Trier ne la redemande plus)
     notePlusTard: !d.note && !!d.notePlusTard,
     coeur: !!d.coeur,
+    // « En priorité » (v0.17) : remonte en haut de « À voir », 5 au plus par type ; s'enlève toute seule (prioPossible)
+    prio: !!d.prio,
     passages: fusionnerDebut(liste(d.passages).map(migrerDate).map(p => dUneTraite(d.type) && p.endsWith("/") ? p.slice(0, -1) : p).filter(dateValide),
       lireBout(String(d.debut || "")) ? d.debut : "", dUneTraite(d.type) && d.statut === "encours" ? "fini" : d.statut),
     support: String(d.support || "").trim(),
@@ -289,6 +291,7 @@ function normaliser(id, d) {
   };
   // Série suivie par saison : son statut se déduit de celui de ses saisons
   if (suiviSaisons(m)) m.statut = statutSerie(m);
+  if (m.prio && !prioPossible(m)) m.prio = false;
   return m;
 }
 function normaliserDonnees(d) {
@@ -495,8 +498,10 @@ const pret = () => chargeMedias && chargeDonnees;
 function erreurEcriture(err) { console.error(err); afficherToast("Pas enregistré (refusé par le serveur) : recharge l'appli et réessaie", null, "", true); }
 const pourEnvoi = m => { const { id, ...reste } = m; return { ...reste, maj: serverTimestamp() }; };
 
+// (une fiche commencée, vue, mise en réserve… perd sa priorité : on le fait ici, pour tous les chemins d'enregistrement)
+const verifierPrio = m => { if (m.prio && !prioPossible(m)) m.prio = false; };
 function ecrireMedias(liste) {
-  liste.forEach(m => medias.set(m.id, m));
+  liste.forEach(m => { verifierPrio(m); medias.set(m.id, m); });
   if (MODE_DEMO) { sauverDemo(); return; }
   for (let i = 0; i < liste.length; i += 300) {
     const lot = writeBatch(db);
@@ -508,7 +513,7 @@ const ecrireMedia = m => ecrireMedias([m]);
 // Import / annulation d'import : lots attendus un par un (50 fiches, miniatures comprises < 10 Mo).
 // Une erreur lève une exception AVANT toute suppression : on ne perd jamais de fiche (audit B1).
 async function ecrireMediasAttendu(liste, taille = 50) {
-  liste.forEach(m => medias.set(m.id, m));
+  liste.forEach(m => { verifierPrio(m); medias.set(m.id, m); });
   if (MODE_DEMO) { sauverDemo(); return; }
   for (let i = 0; i < liste.length; i += taille) {
     const lot = writeBatch(db);
@@ -820,15 +825,30 @@ function catsChoisies(type) {
 // Dans quelle catégorie de « À voir » tombe une fiche (une seule) ?
 const categorieAvoir = m => statutsDe1(m).has("avoir") ? "avoir" : m.statut === "reserve" ? "reserve"
   : (m.type === "jeu" && m.infini) ? "infini" : m.revoir ? "revoir" : null;
+// « En priorité » : seulement pour ce qui reste à voir (À voir, ou déjà vu mais À revoir / Infini)
+const PRIO_MAX = 5;
+const prioPossible = m => !m.aVerifier && (m.statut === "avoir" || (m.statut === "fini" && (m.revoir || (m.type === "jeu" && m.infini))));
+const nbPrio = type => [...medias.values()].filter(x => x.type === type && x.prio && !x.aVerifier).length;
+function basculerPrio(m) {
+  if (!m.prio) {
+    if (!prioPossible(m)) { afficherToast(`Seulement pour ce qui est ${MOTS[m.type].avoir.toLowerCase()}`); return; }
+    if (nbPrio(m.type) >= PRIO_MAX) { afficherToast(`${PRIO_MAX} en priorité au maximum (${typeDe(m.type).nom.toLowerCase()}) : enlèves-en une d'abord`); vibrer("non"); return; }
+  }
+  majFiche(m, x => { x.prio = !x.prio; });
+  vibrer("pas");
+}
 // Contenu d'une page : des sections { cle, titre, liste, pale }
 function contenuPage(i, type = ui.type) {
   // (Menu de l'onglet Séries › « Mélanger » : les courts & anthologies apparaissent aussi dans les séries)
   const melange = type === "serie" && reglages.melangeCourts;
   const duType = [...medias.values()].filter(m => (m.type === type || (melange && m.type === "court")) && !m.aVerifier && correspond(m));
-  let sections;
+  let sections, prio = [];
   if (i === 0) {
     const choix = catsChoisies(type);
-    sections = CATS_AVOIR(type).filter(c => choix.includes(c.cle)).map(c => ({ ...c, liste: trier(duType.filter(m => categorieAvoir(m) === c.cle)) }));
+    // Les fiches en priorité sortent de leur catégorie et passent dans une section à part, tout en haut
+    const enPrio = m => m.prio && prioPossible(m);
+    prio = trier(duType.filter(m => enPrio(m) && choix.includes(categorieAvoir(m))));
+    sections = CATS_AVOIR(type).filter(c => choix.includes(c.cle)).map(c => ({ ...c, liste: trier(duType.filter(m => categorieAvoir(m) === c.cle && !enPrio(m))) }));
   } else if (i === 1) {
     sections = [{ cle: "encours", titre: "", liste: trier(duType.filter(m => statutsDe1(m).has("encours"))) }];
   } else {
@@ -838,6 +858,7 @@ function contenuPage(i, type = ui.type) {
   sections = sections.filter(s => s.liste.length);
   // Menu Tags › « Tout mélangé » : une seule liste triée (les fiches en réserve / abandonnées restent grisées)
   if (reglages.melange?.[type] && sections.length > 1) sections = [{ cle: "tout", titre: "", liste: trier(sections.flatMap(s => s.liste)) }];
+  if (prio.length) sections.unshift({ cle: "prio", titre: "En priorité", liste: prio });
   return { sections, tous: sections.flatMap(s => s.liste) };
 }
 // Fiche grisée dans les listes : en réserve ou abandonnée
@@ -920,14 +941,17 @@ function pageHTML(i) {
   }
   const vue = vueActuelle();
   // Titre de section : seulement s'il y a plusieurs sections (ou pour « Abandonnés »)
-  const titre = (s, k) => s.titre && (sections.length > 1 || i !== 0) && !(i === 2 && k === 0) ? `<div class="sec">${echapper(s.titre)}</div>` : "";
+  const titre = (s, k) => s.cle === "prio" ? `<div class="sec sec-prio">${ic("epingle", "s")}${echapper(s.titre)}<span>${s.liste.length}/${PRIO_MAX}</span></div>`
+    : s.titre && (sections.length > 1 || i !== 0) && !(i === 2 && k === 0) ? `<div class="sec">${echapper(s.titre)}</div>` : "";
+  // Section « En priorité » : ni piles de sagas ni titres d'étapes (5 fiches au plus)
+  const corps = (s, dessiner) => s.cle === "prio" ? s.liste.map(m => dessiner({ m })).join("") : avecEtapes(elementsDe(s.liste, s.cle, i), dessiner);
   if (vue === "mosa") {
     const cols = zoomDe("mosa");
     const carte = e => e.saga ? pileHTML(e.saga, true) : e.saison ? carteSaisonHTML(e.m, e.saison) : carteHTML(e.m, estPale(e.m), i);
-    return `<div class="mosa" style="--cols:${cols}" data-cols="${cols}">${sections.map((s, k) => titre(s, k) + avecEtapes(elementsDe(s.liste, s.cle, i), carte)).join("")}</div>`;
+    return `<div class="mosa" style="--cols:${cols}" data-cols="${cols}">${sections.map((s, k) => titre(s, k) + corps(s, carte)).join("")}</div>`;
   }
   const ligne = e => e.saga ? pileHTML(e.saga, false) : e.saison ? ligneSaisonHTML(e.m, e.saison) : ligneHTML(e.m, estPale(e.m), { page: i });
-  return `<div class="liste ${vue === "compact" ? "compacte" : ""} z${zoomDe(vue)}">${sections.map((s, k) => titre(s, k) + avecEtapes(elementsDe(s.liste, s.cle, i), ligne)).join("")}</div>`;
+  return `<div class="liste ${vue === "compact" ? "compacte" : ""} z${zoomDe(vue)}">${sections.map((s, k) => titre(s, k) + corps(s, ligne)).join("")}</div>`;
 }
 
 // --- Séries suivies par saison : bandeau (une case par saison) et petit résumé ---
@@ -1145,19 +1169,20 @@ function rendreTableau() {
     <td data-col="statut"><span class="pil"><i class="dot" style="background:var(--st-${m.statut})"></i>${nomStatut(m.statut, m.type)}</span></td>
     <td data-col="note">${etoiles(m.note) || `<span class="vide-n">—</span>`}</td>
     <td data-col="coeur" class="t-coeur ${m.coeur ? "on" : ""}">${ic("coeur")}</td>
+    ${ui.page === 0 ? `<td data-col="prio" class="t-prio ${m.prio ? "on" : ""}" title="${prioPossible(m) ? "En priorité" : ""}">${prioPossible(m) ? ic("epingle") : ""}</td>` : ""}
     <td data-col="vu">${echapper(m.passages.map(texteCourt).join(" · "))}</td>
     <td data-col="support">${echapper(m.support)}</td>
     <td data-col="tags">${echapper(m.tags.join(", "))}</td></tr>`;
   // Colonnes : largeur réglée en glissant le bord de l'en-tête (le titre prend la place qui reste)
   const COLS = [["vg", "", 44], ["titre", "Titre", null], ["annee", "Année", 62], ["statut", "Statut", 118], ["note", "Note", 88],
-    ["coeur", "♥", 36], ["vu", MOTS[ui.type].passage, 140], ["support", "Support", 110], ["tags", "Tags", 120]];
+    ["coeur", "♥", 36], ...(ui.page === 0 ? [["prio", "Prio", 44]] : []), ["vu", MOTS[ui.type].passage, 140], ["support", "Support", 110], ["tags", "Tags", 120]];
   // Le titre garde toujours au moins 160 px : s'il manque de place, le tableau défile de côté
   const fixe = COLS.reduce((s, [k, , w]) => s + (w ? (reglages.colonnes[k] || w) : 0), 0);
   $("contenu").innerHTML = `<div class="tab-wrap"><table class="tableau" style="min-width:${fixe + 160}px">
     <colgroup>${COLS.map(([k, , w]) => `<col data-col="${k}" ${w ? `style="width:${reglages.colonnes[k] || w}px"` : ""}>`).join("")}</colgroup>
     <thead><tr>${COLS.map(([k, n, w], i) => `<th>${n}${w && k !== "vg" ? `<i class="redim-col" data-col="${k}" title="Glisser pour élargir"></i>` : ""}</th>`).join("")}</tr></thead>
     <tbody>${tous.map(ligne).join("")}
-      <tr class="nouveau"><td>${ic("plus", "s")}</td><td colspan="8"><input id="tab-nouveau" placeholder="Nouveau titre… (Entrée pour ajouter)" autocomplete="off"></td></tr></tbody></table></div>`;
+      <tr class="nouveau"><td>${ic("plus", "s")}</td><td colspan="${COLS.length - 1}"><input id="tab-nouveau" placeholder="Nouveau titre… (Entrée pour ajouter)" autocomplete="off"></td></tr></tbody></table></div>`;
 }
 
 // --- La frise ---
@@ -1243,6 +1268,7 @@ function ficheHTML(m) {
         // Jeux : un seul petit bouton, au choix « À rejouer » ou « Infini ∞ » (ou rien)
         ? `<button class="pastille-rev ${m.revoir || m.infini ? "on" : ""}" data-action="menu-rejouer">${m.infini ? `${ic("infini", "s")}Infini` : `${ic("rejouer", "s")}À rejouer`}${ic("bas", "s")}</button>`
         : `<button class="pastille-rev ${m.revoir ? "on" : ""}" data-action="revoir" aria-pressed="${m.revoir}">${ic("rejouer", "s")}${mots.revoir}</button>`}
+      ${prioPossible(m) ? `<button class="pastille-rev prio-btn ${m.prio ? "on" : ""}" data-action="prio" aria-pressed="${m.prio}" title="Remonte en haut de « ${MOTS[m.type].avoir} » (${PRIO_MAX} au plus)">${ic("epingle", "s")}Priorité</button>` : ""}
     </div>
     <div class="fi-blocs">
       ${pasEncoreVu ? "" : `<div class="bloc"><span class="k">Note</span><span class="v note">${[1, 2, 3, 4, 5].map(i => `<button class="et ${i <= m.note ? "on" : ""}" data-note="${i}" aria-label="${i} étoile${i > 1 ? "s" : ""}">★</button>`).join("")}
@@ -2790,6 +2816,50 @@ document.addEventListener("pointermove", e => {
 }, true));
 // (pas de menu « copier / sélectionner » du téléphone sur un appui long)
 document.addEventListener("contextmenu", e => { if (e.target.closest(".aj-r")) e.preventDefault(); });
+
+// --- Listes : appui long (téléphone) ou clic droit (PC) sur une fiche = petit menu (priorité, statut) ---
+const LIGNE_FICHE = "#contenu .it[data-fiche], #contenu .mc[data-fiche]";
+let appuiFiche = null, menuParAppui = 0;
+function menuFiche(el) {
+  const m = medias.get(el.dataset.fiche);
+  if (!m || Date.now() - menuParAppui < 800) return;   // (déjà ouvert par l'autre chemin)
+  menuParAppui = Date.now();
+  vibrer("seuil");
+  const items = [{ titre: m.titre }], actions = [];
+  if (prioPossible(m)) {
+    items.push({ html: `${ic("epingle", "s")}${m.prio ? "Retirer de la priorité" : "Mettre en priorité"}` });
+    actions.push(() => basculerPrio(m));
+  }
+  statutsDe(m.type).forEach(s => {
+    items.push({ html: `<i class="dot" style="background:var(--st-${s})"></i>${nomStatut(s, m.type)}`, coche: s === m.statut });
+    actions.push(() => changerStatut(m, s));
+  });
+  ouvrirMenu(el, items, i => actions[i - 1]?.());
+}
+document.addEventListener("pointerdown", e => {
+  const l = e.target.closest(LIGNE_FICHE);
+  if (!l || e.pointerType === "mouse") return;
+  clearTimeout(appuiFiche?.t);
+  appuiFiche = { x: e.clientX, y: e.clientY, t: setTimeout(() => { appuiFiche.fait = true; menuFiche(l); }, 480) };
+});
+document.addEventListener("pointermove", e => {
+  if (appuiFiche && !appuiFiche.fait && Math.hypot(e.clientX - appuiFiche.x, e.clientY - appuiFiche.y) > 8) { clearTimeout(appuiFiche.t); appuiFiche = null; }
+});
+["pointerup", "pointercancel", "scroll"].forEach(ev => document.addEventListener(ev, () => {
+  if (!appuiFiche) return;
+  clearTimeout(appuiFiche.t);
+  // doigt relâché après le menu : ce clic-là n'ouvre pas la fiche
+  if (appuiFiche.fait) { bloquerClic = true; setTimeout(() => { bloquerClic = false; }, 250); }
+  appuiFiche = null;
+}, true));
+// Clic droit sur PC ; sur Android, l'appui long envoie aussi « contextmenu » (menuFiche n'ouvre qu'une fois)
+document.addEventListener("contextmenu", e => {
+  const l = e.target.closest(LIGNE_FICHE);
+  if (!l) return;
+  e.preventDefault();
+  if (appuiFiche) { clearTimeout(appuiFiche.t); appuiFiche.fait = true; }
+  menuFiche(l);
+});
 function montrerBulle(l) {
   const t = l.querySelector(".aj-t");
   if (!t) return;
@@ -3263,6 +3333,10 @@ document.addEventListener("click", e => {
       if (!m) return;
       ouvrirMenu(el, statutsDe(m.type).map(s => ({ html: `<i class="dot" style="background:var(--st-${s})"></i>${nomStatut(s, m.type)}`, coche: s === m.statut })), i => changerStatut(m, statutsDe(m.type)[i]));
       return;
+    case "prio":
+      if (!m) return;
+      basculerPrio(m);
+      return;
     case "coeur":
       if (!m) return;
       majFiche(m, x => { x.coeur = !x.coeur; });
@@ -3636,6 +3710,7 @@ function cliqueCase(td) {
   const id = td.closest("tr").dataset.id, m = medias.get(id), col = td.dataset.col;
   if (!m) return;
   if (col === "vg" || col === "vu") { aller(adresseFiche(id)); return; }
+  if (col === "prio") { if (prioPossible(m)) basculerPrio(m); return; }
   if (col === "coeur") { m.coeur = !m.coeur; ecrireMedia(m); td.classList.toggle("on", m.coeur); if (m.coeur) eclatsCoeur([td]); rendreFiche({ doux: true }); return; }
   if (caseEnCours?.td === td) return;
   validerCase();
@@ -3738,7 +3813,7 @@ const COLONNES = [
   { header: "Titre", key: "titre", width: 36 }, { header: "Année", key: "annee", width: 8 },
   { header: "Créateur", key: "createur", width: 24 }, { header: "Statut", key: "statut", width: 12 },
   { header: "À revoir", key: "revoir", width: 9 }, { header: "Infini", key: "infini", width: 7, seul: ["jeu"] }, { header: "Note", key: "note", width: 7 }, { header: "Note plus tard", key: "notePlusTard", width: 13 },
-  { header: "Coup de cœur", key: "coeur", width: 12 }, { header: "Vu", key: "vu", width: 26 },
+  { header: "Coup de cœur", key: "coeur", width: 12 }, { header: "Priorité", key: "prio", width: 9 }, { header: "Vu", key: "vu", width: 26 },
   { header: "Support", key: "support", width: 14, seul: ["jeu"] },
   { header: "Genres", key: "genres", width: 24 }, { header: "Tags", key: "tags", width: 20 },
   { header: "Saga", key: "saga", width: 22, seul: ["livre", "film", "jeu", "court"] }, { header: "Tome", key: "tome", width: 6, seul: ["livre", "film", "jeu", "court"] },
@@ -3808,7 +3883,7 @@ async function exporterExcel() {
       const duType = liste.filter(m => m.type === t.id);
       const ws = ajouterFeuille(classeur, nomFeuille(t), colonnesDe(t.id), duType.map(m => ({
         affiche: "", titre: m.titre, annee: m.annee || "", createur: m.createur,
-        statut: nomStatut(m.statut, m.type), revoir: ouiNon(m.revoir), infini: ouiNon(m.infini), note: m.note || "", notePlusTard: ouiNon(m.notePlusTard), coeur: ouiNon(m.coeur),
+        statut: nomStatut(m.statut, m.type), revoir: ouiNon(m.revoir), infini: ouiNon(m.infini), note: m.note || "", notePlusTard: ouiNon(m.notePlusTard), coeur: ouiNon(m.coeur), prio: ouiNon(m.prio),
         vu: m.passages.map(p => texteDate(p)).join(" ; "), support: m.support,
         genres: m.genres.join(", "), tags: m.tags.join(", "),
         saga: sagaPar(m.saga)?.nom || "", tome: m.tome || "",
@@ -3916,7 +3991,7 @@ async function importerExcel(champ) {
       const ajoute = Date.parse(l["Ajouté le"]);
       return normaliser(a ? a.id : nouvelId(), {
         type, titre: l["Titre"], annee: l["Année"], createur: l["Créateur"], statut: statutDuTexte(l["Statut"], type),
-        revoir: simplifier(l["À revoir"]) === "oui", infini: simplifier(l["Infini"]) === "oui", note: l["Note"], notePlusTard: simplifier(l["Note plus tard"]) === "oui", coeur: simplifier(l["Coup de cœur"]) === "oui",
+        revoir: simplifier(l["À revoir"]) === "oui", infini: simplifier(l["Infini"]) === "oui", note: l["Note"], notePlusTard: simplifier(l["Note plus tard"]) === "oui", coeur: simplifier(l["Coup de cœur"]) === "oui", prio: simplifier(l["Priorité"]) === "oui",
         passages: String(l["Vu"] || "").split(";").map(dateDuTexte).filter(Boolean), debut: dateDuTexte(l["Commencé"] || ""),
         support: l["Support"], genres: String(l["Genres"] || "").split(","), tags: String(l["Tags"] || "").split(","),
         avis: l["Avis"], image: type === "jeu" ? l["Image boîte"] : l["Image"],

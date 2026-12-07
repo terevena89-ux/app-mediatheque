@@ -1098,3 +1098,15 @@ body.tel .vide-ajout { margin-top: 14px; height: 40px; padding: 0 18px; }
 .tags input { flex: 0 1 96px; min-width: 70px; padding: 0 10px; border: 1px dashed var(--line); border-radius: 2px; font-size: 12.5px; }
 .tags input::placeholder { color: var(--acc); font-weight: 500; opacity: 1; }
 .tags input:focus { flex: 1 1 120px; border-style: solid; border-color: var(--acc); }
+
+/* ---------- « En priorité » (v0.17) ---------- */
+.sec-prio { display: flex; align-items: center; gap: 6px; color: var(--acc); }
+.sec-prio .ic { width: 14px; height: 14px; }
+.sec-prio span { margin-left: auto; font-weight: 500; color: var(--faint); }
+body.pc .sec-prio { color: var(--acc); }
+.prio-btn.on .ic { fill: currentColor; }
+.tableau .t-prio { text-align: center; cursor: pointer; }
+.tableau .t-prio .ic { width: 14px; height: 14px; color: var(--line); }
+.tableau .t-prio.on .ic { color: var(--acc); fill: var(--acc); }
+/* Appui long sur une fiche des listes : pas de menu « copier » ni de sélection du texte */
+#contenu .it, #contenu .mc { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }

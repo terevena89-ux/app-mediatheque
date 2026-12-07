@@ -1,5 +1,11 @@
 # Médiathèque — journal des nouveautés
 
+## v0.17.0 — 2026-12-07
+- **En priorité** : une fiche « À voir / À jouer / À lire » (ou À revoir, Infini) peut passer en priorité. Elle remonte dans une section « En priorité » tout en haut de la page, rangée selon le tri choisi ; **5 au maximum par type** (Films, Jeux…), au-delà un message demande d'en retirer une.
+- La priorité **s'enlève toute seule** dès que la fiche passe En cours, Vu, En réserve ou Abandonné (ou n'est plus À revoir).
+- Se pose avec le bouton **Priorité** (punaise) de la fiche, à côté du statut ; ou dans les listes par **appui long** (téléphone) / **clic droit** (PC) : petit menu Mettre en priorité + statut, sans ouvrir la fiche.
+- Tableau PC (page À voir) : colonne **Prio** à cocher. Excel : colonne **Priorité** (Oui / Non), exportée et reprise à l'import.
+
 ## v0.16.1 — 2026-12-04
 - Sans réseau : l’appli ne reste plus sur un écran blanc ou un chargement sans fin (copie de secours au bout de 3 s si le réseau est faible ; Firebase gardé d’une version à l’autre ; tout premier lancement hors ligne : appli vide + bandeau « Hors ligne »).
 - Quitter une fiche modifiée (retour, croix, toucher à côté) demande « Enregistrer / Ne pas enregistrer / Continuer à modifier ».
