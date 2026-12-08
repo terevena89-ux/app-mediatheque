@@ -1162,3 +1162,40 @@ body.pc .sec-prio { color: var(--acc); }
 .tableau .t-prio.on .ic { color: var(--acc); fill: var(--acc); }
 /* Appui long sur une fiche des listes : pas de menu « copier » ni de sélection du texte */
 #contenu .it, #contenu .mc { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* ---------- v0.19 ---------- */
+/* Bouton Boîtes / Cartouches (jeux) : le mode actuel en toutes lettres ; le toucher passe à l'autre */
+.btn.outil.mode-jeux { flex-shrink: 0; gap: 5px; }
+.btn.outil.mode-jeux .fl { opacity: .55; }
+/* Vraie photo de cartouche / disque / icône : montrée seule (pas de coque dessinée autour), posée en bas,
+   entière ; le relief (épaisseur, ombre) suit le contour de la photo */
+.ct-photo { --cc: transparent; --et: 0; --rad: 0; --clip: none; --biseau: none; --relief: none; --ep: rgba(0, 0, 0, .4); }
+.ct-photo:not(.ct-icone):not(.ct-tel) { --w: 100%; --ar: 2 / 3; }
+.ct-photo > .ct-c::before, .ct-photo > .ct-c::after, .ct-photo .ct-e::after { display: none; }
+.ct-photo .ct-e { border-radius: 0; }
+.ct-photo .ct-e:has(img) { background: none !important; }
+.ct-photo .ct-e:has(img) > b { display: none; }
+.ct-photo .ct-e img { object-fit: contain; object-position: 50% 100%; }
+.ct-photo .mc-rev { top: 4%; }
+/* Boîtes PC et en carton : le dessus de la boîte est dessiné (sombre, comme la tranche) au lieu d'une bande vide */
+.ct-pc { --dh: 4%; --tr: 7%; }
+.ct-carton { --dh: 5%; --tr: 11%; }
+.ct-large { --dh: 7%; --tr: 8%; }
+.ct-pc > .ct-c::before, .ct-carton > .ct-c::before { top: 0; left: 0; right: 0; height: var(--dh); background: linear-gradient(180deg, #6A6C76, #3A3C44);
+  clip-path: polygon(0 100%, calc(100% - var(--tr)) 100%, 100% 0, var(--tr) 0); }
+.ct-pc .ct-e, .ct-carton .ct-e { border-radius: 0 0 0 1cqw; }
+/* Fiche d'un jeu : cadre à la forme de l'image (--r = largeur / hauteur), même surface qu'une affiche 2:3 */
+.fi-aff.fa-jeu img { object-fit: contain; }
+.fi-aff.fa-r { width: calc(72px * sqrt(var(--r) * 1.5)); height: calc(108px / sqrt(var(--r) * 1.5)); }
+.fi-bandeau .fi-aff.fa-r { width: calc(84px * sqrt(var(--r) * 1.5)); height: calc(126px / sqrt(var(--r) * 1.5)); }
+.fi-flou .fi-aff.fa-r { width: calc(112px * sqrt(var(--r) * 1.5)); height: calc(168px / sqrt(var(--r) * 1.5)); }
+body.pc .fi-aff.fa-r { width: calc(72px * var(--jq, 1) * sqrt(var(--r) * 1.5)); height: calc(108px * var(--jq, 1) / sqrt(var(--r) * 1.5)); }
+body.pc .fi-bandeau .fi-aff.fa-r { width: calc(84px * var(--jq, 1) * sqrt(var(--r) * 1.5)); height: calc(126px * var(--jq, 1) / sqrt(var(--r) * 1.5)); }
+body.pc .fi-flou .fi-aff.fa-r { width: calc(112px * var(--jq, 1) * sqrt(var(--r) * 1.5)); height: calc(168px * var(--jq, 1) / sqrt(var(--r) * 1.5)); }
+/* boîte très large (SNES, N64…) : si le titre n'a plus la place, il passe dessous */
+.fi-tete:has(.fa-r) { flex-wrap: wrap; }
+.fi-tete:has(.fa-r) .fi-tt { min-width: 140px; }
+.fi-tete:has(.fa-r) .fi-btns { margin-left: auto; }
+.fi-aff.fa-jeu { box-shadow: 0 0 0 1px rgba(var(--oc), .14); }   /* une boîte au haut blanc reste visible sur la fiche */
+body.tel .btn.outil.mode-jeux > .ic:first-child { display: none; }   /* téléphone : le mot suffit, place gardée pour le tri */
+#aff-grille:not([data-cible="affiche"]) .aff-v .vg img { object-fit: contain; }

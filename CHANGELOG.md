@@ -1,5 +1,14 @@
 # Médiathèque — journal des nouveautés
 
+## v0.19.0 — 2026-12-08
+- **Jeux, mode Cartouches** : une vraie photo de cartouche, de disque ou d'icône s'affiche seule (avant : collée dans une coque dessinée, une cartouche dans une cartouche). Sans photo, la coque dessinée reste.
+- **Bouton Boîtes / Cartouches** : le mode actuel est écrit en toutes lettres, avec des flèches ; le toucher passe à l'autre.
+- **Boîtes PC (et boîtes en carton)** : le dessus de la boîte est dessiné en sombre, comme la tranche (avant : une bande vide, blanche en thème clair).
+- **Fiche d'un jeu** : la boîte à plat, dans un cadre qui prend sa forme (Switch fine, DS presque carrée, SNES couchée…), sans rognage ; si la boîte est très large, le titre passe dessous.
+- **3e image « Fiche »** (facultative, jeux) : montrée seulement en haut de la fiche à la place de la boîte (artwork, capture…). Onglet « Fiche » dans Choisir l'image ; colonne « Image fiche » dans l'Excel.
+- Choisir l'image : le 2e onglet s'appelle **Disque**, **Icône** ou **Cartouche** selon le support. **Google Images** cherche « titre support boîte / disque / cartouche / icône », ou « artwork » pour l'image Fiche.
+- Séries : menu d'une saison › **Image : chercher sur Google** (« titre saison N affiche »).
+
 ## v0.18.1 — 2026-12-08
 - Bandeau d'années : l'année est centrée dans sa pastille (elle était collée à gauche, la pastille semblait décalée).
 

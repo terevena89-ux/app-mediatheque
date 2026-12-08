@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.18.1";
+const VERSION = "v0.19.0";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 const TYPES = [
@@ -265,7 +265,8 @@ function normaliser(id, d) {
     // Rien d'affiché pour l'instant : servira à passer en revue les affiches automatiques.
     afficheChoisie: !!d.afficheChoisie,
     // Jeux (v0.10.3) : images à part pour la cartouche / le disque (cart) et pour la boîte (boite) ; vide = l'affiche
-    imgs: Object.fromEntries(["cart", "boite"].map(k => [k, {
+    // fiche (v0.19) : image facultative montrée seulement en haut de la fiche (vide = la boîte)
+    imgs: Object.fromEntries(["cart", "boite", "fiche"].map(k => [k, {
       image: lienValide(d.imgs?.[k]?.image),
       miniature: typeof d.imgs?.[k]?.miniature === "string" && d.imgs[k].miniature.startsWith("data:image/") ? d.imgs[k].miniature : "",
       essais: +d.imgs?.[k]?.essais || 0   // copies ratées (image venue de l'Excel), retentées 3 fois au plus
@@ -436,7 +437,8 @@ function vignette(m, classe = "", hd = false, cartouche = false, dessus = "") {
   const secours = hd && m.image && m.miniature && m.id ? "secoursImage(this,this.dataset.sid)" : "this.remove()";
   const dedans = `<b>${echapper(initiale(m.titre))}</b>${src ? `<img referrerpolicy="no-referrer" src="${echapper(src)}" data-sid="${echapper(m.id)}" alt="" loading="lazy" decoding="async" onerror="${secours}">` : ""}`;
   // Vraie boîte (image avec déjà le logo de la console) : pas de bandeau dessiné en plus (ct-vraie)
-  if (forme) return `<span class="vg ct ${classe}"><span class="ct-o ct-${forme.replace(/ /g, " ct-")}${perso && mode === "boite" ? " ct-vraie" : ""}"><span class="ct-c" data-s="${echapper(m.support)}"><span class="ct-e" style="background:${degrade(m.titre)}">${dedans}</span>${dessus}</span></span></span>`;
+  // Vraie photo de cartouche / disque / icône (v0.19) : montrée seule, sans coque dessinée autour (ct-photo)
+  if (forme) return `<span class="vg ct ${classe}"><span class="ct-o ct-${forme.replace(/ /g, " ct-")}${perso && mode === "boite" ? " ct-vraie" : ""}${perso && mode === "cart" ? " ct-photo" : ""}"><span class="ct-c" data-s="${echapper(m.support)}"><span class="ct-e" style="background:${degrade(m.titre)}">${dedans}</span>${dessus}</span></span></span>`;
   return `<span class="vg ${classe}" style="background:${degrade(m.titre)}">${dedans}</span>${dessus}`;
 }
 // Forme d'après le nom du support (les supports sont modifiables dans Réglages : on reconnaît donc des mots,
@@ -455,7 +457,7 @@ const CARTOUCHES = [
   [/telephone|mobile|android|\bios\b|iphone|ipad|tablette/, "tel", "tel"]
 ];
 // Mode d'affichage des jeux, gardé sur cet appareil : cart (cartouches et disques), boite, affiche
-const MODES_JEUX = [{ id: "cart", nom: "Cartouches et disques", icone: "cartouche" }, { id: "boite", nom: "Boîtes", icone: "boitier" }];
+const MODES_JEUX = [{ id: "cart", nom: "Cartouches et disques", court: "Cartouches", icone: "cartouche" }, { id: "boite", nom: "Boîtes", court: "Boîtes", icone: "boitier" }];
 // (Réglages › Jeux › « Formes » sur Non : tout revient aux affiches simples, et le bouton disparaît)
 const formesJeux = () => true;   // (v0.16 : plus de réglage « Formes », toujours cartouches ou boîtes)
 const voirAussiActif = () => reglages.voirAussi !== "non";   // Réglages › Voir aussi (par appareil)
@@ -466,6 +468,24 @@ function formeCartouche(m, mode = modeJeux()) {
   const s = simplifier(m.support);
   return (CARTOUCHES.find(([motif]) => motif.test(s)) || [])[mode === "boite" ? 2 : 1] || "";
 }
+// Fiche d'un jeu (v0.19) : la boîte (ou l'image « Fiche ») à plat, dans un cadre qui prend la forme de l'image
+// (même surface qu'une affiche : une boîte couchée devient plus large, quitte à pousser le titre).
+// La forme est retenue (par adresse d'image) pour que la fiche ne « saute » pas quand on la redessine.
+const formesImages = new Map();
+function imageFiche(m) {
+  if (m.type !== "jeu") return vignette(m, "fi-aff", true);
+  const f = m.imgs?.fiche, x = f && (f.image || f.miniature) ? { ...m, imgs: { ...m.imgs, boite: f } } : m;
+  const html = vignette(x, "fi-aff fa-jeu", true);
+  const r = formesImages.get((/ src="([^"]*)"/.exec(html) || [])[1]);
+  return html.replace('class="vg fi-aff fa-jeu" style="', `class="vg fi-aff fa-jeu${r ? ` fa-r" style="--r:${r};` : '" style="'}`)
+    .replace("<img ", `<img onload="formeCadre(this)" `);
+}
+window.formeCadre = img => {
+  const r = Math.min(3, Math.max(.33, img.naturalWidth / img.naturalHeight || 0));
+  if (!img.naturalWidth) return;
+  formesImages.set(img.getAttribute("src"), r.toFixed(3));
+  const v = img.closest(".vg"); v.style.setProperty("--r", r.toFixed(3)); v.classList.add("fa-r");
+};
 window.secoursImage = (img, id) => {
   const m = medias.get(id);
   if (m?.miniature && img.src !== m.miniature) img.src = m.miniature; else img.remove();
@@ -756,9 +776,9 @@ async function ameliorerMiniatures() {
     await new Promise(r => setTimeout(r, 400));   // sans surcharger le téléphone ni les sites
   }
   // Jeux : images boîte / cartouche reçues par l'Excel (adresse seule) → petite copie gardée dans la fiche
-  const jeux = [...medias.values()].filter(m => m.type === "jeu" && ["cart", "boite"].some(k => m.imgs[k].image && !m.imgs[k].miniature && m.imgs[k].essais < 3)).map(m => m.id);
+  const jeux = [...medias.values()].filter(m => m.type === "jeu" && ["cart", "boite", "fiche"].some(k => m.imgs[k].image && !m.imgs[k].miniature && m.imgs[k].essais < 3)).map(m => m.id);
   for (const id of jeux) {
-    for (const k of ["boite", "cart"]) {
+    for (const k of ["boite", "cart", "fiche"]) {
       if (!navigator.onLine) return;
       const m = medias.get(id), v = m?.imgs[k];
       if (!v?.image || v.miniature || v.essais >= 3) continue;
@@ -1136,7 +1156,7 @@ function rendreOutils() {
     <button class="btn outil" data-action="menu-tri">${ic("tri", "s")}<span class="tri-nom">${tri.nom}</span>${ic("bas", "s fl")}</button>
     <span class="sp"></span>
     ${TYPES_SAGA.includes(ui.type) || ui.type === "serie" ? `<button class="pile-btn ${groupe(ui.type) ? "on" : ""}" data-action="pile" title="${groupe(ui.type) ? (ui.type === "serie" ? "Séries groupées (toucher : saisons séparées)" : "Sagas groupées (toucher : tomes séparés)") : "Séparé (toucher : grouper)"}" aria-label="Grouper ou séparer">${ic("pile", "s")}</button>` : ""}
-    ${ui.type === "jeu" && formesJeux() ? (x => `<button class="pile-btn on" data-action="mode-jeux" title="${x.nom} (toucher pour changer)" aria-label="Forme des jeux : ${x.nom}">${ic(x.icone, "s")}</button>`)(MODES_JEUX.find(x => x.id === modeJeux())) : ""}
+    ${ui.type === "jeu" && formesJeux() ? (x => `<button class="btn outil mode-jeux" data-action="mode-jeux" title="${x.nom} (toucher pour passer en ${MODES_JEUX.find(y => y !== x).court.toLowerCase()})" aria-label="Jeux affichés en ${x.nom.toLowerCase()} : toucher pour changer">${ic(x.icone, "s")}<span>${x.court}</span>${ic("echange", "s fl")}</button>`)(MODES_JEUX.find(x => x.id === modeJeux())) : ""}
     <div class="vues"><i class="vind"></i>${vues.map(v => `<button data-vue="${v.id}" class="${v.id === vue ? "on" : ""}" title="${v.nom}" aria-label="${v.nom}">${ic(v.icone, "s")}${estPC() && v.id === vue ? `<span>${v.nom}</span>` : ""}</button>`).join("")}</div>`;
   poserPastilleVues();
 }
@@ -1265,7 +1285,7 @@ function ficheHTML(m) {
       <div class="saisons-bas"><button class="chip plus" data-action="saison-plus">+ Saison</button><button class="chip" data-action="saisons-tvmaze">${ic("cherche", "s")}Mettre à jour</button></div></div>` : ""}`;
   const passages = m.passages.map((p, k) => pastilleDate(p, `data-passage="${k}"`)).join("");
   return `<div class="fi-fond" style="background:${degrade(m.titre)}">${src ? `<img referrerpolicy="no-referrer" src="${echapper(src)}" alt="" onerror="this.remove()">` : ""}</div>
-    <div class="fi-tete"><button class="fi-aff-btn" data-action="choisir-affiche" aria-label="Changer l'affiche">${vignette(m, "fi-aff", true)}<span class="fi-crayon">${ic("crayon")}</span></button>
+    <div class="fi-tete"><button class="fi-aff-btn" data-action="choisir-affiche" aria-label="Changer l'affiche">${imageFiche(m)}<span class="fi-crayon">${ic("crayon")}</span></button>
       <div class="fi-tt"><h2>${echapper(m.titre)}</h2>
         <div class="fi-me">${[m.annee, m.createur].filter(Boolean).map(echapper).join(" · ")}${sagaPar(m.saga) ? `<br><span class="fi-saga">${ic("pile", "s")}${echapper(sagaPar(m.saga).nom)}${m.tome ? ` · n° ${m.tome}` : ""}</span>` : ""}${m.genres.length ? `<br>${echapper(m.genres.join(", "))}` : ""}</div></div>
       <div class="fi-btns"><button class="btn-icone" data-action="menu-fiche" aria-label="Plus d'actions">${ic("dots")}</button>
@@ -1665,8 +1685,8 @@ function ouvrirAffiche(m) {
   affChoix = { id: m.id, liste: [], cible: m.type === "jeu" ? "boite" : "affiche" };   // cible (jeux) : boite ou cart
   const v2 = $("voile2");
   v2.className = "voile " + (estPC() ? "centre" : "bas");
-  v2.innerHTML = `<div class="fenetre affiches" role="dialog" aria-label="Choisir l'affiche">
-    <div class="fhd"><h2>Choisir l'affiche</h2><button class="btn-icone" data-action="fermer" aria-label="Fermer">${ic("x")}</button></div>
+  v2.innerHTML = `<div class="fenetre affiches" role="dialog" aria-label="Choisir ${m.type === "jeu" ? "l'image" : "l'affiche"}">
+    <div class="fhd"><h2>Choisir ${m.type === "jeu" ? "l'image" : "l'affiche"}</h2><button class="btn-icone" data-action="fermer" aria-label="Fermer">${ic("x")}</button></div>
     ${m.type === "jeu" ? `<div class="seg aff-cible" id="aff-cible"></div>` : ""}
     <div class="aff-info">${ic("info", "s")}<span id="aff-info-txt"></span></div>
     <div class="aff-grille" id="aff-grille"></div>
@@ -1690,15 +1710,23 @@ function ouvrirAffiche(m) {
 // Une image qui n'est pas en hauteur (logo, couverture vide…) est retirée de la grille
 // (pour l'image d'une cartouche ou d'une boîte de jeu, on garde tout : les étiquettes sont souvent larges)
 window.verifierHauteur = img => { if (affChoix?.cible === "affiche" && img.naturalHeight < img.naturalWidth * 1.15) img.closest(".aff")?.remove(); };
-const NOMS_CIBLE = { affiche: "Affiche", cart: "Cartouche / disque", boite: "Boîte" };
+const NOMS_CIBLE = { affiche: "Affiche", cart: "Cartouche / disque", boite: "Boîte", fiche: "Fiche" };
+// Jeux (v0.19) : le 2e onglet porte le nom de ce qu'on cherche pour ce support (disque, icône ou cartouche)
+function nomCart(m) {
+  const f = formeCartouche(m, "cart");
+  return /^disque/.test(f) ? "Disque" : /^(icone|tel)/.test(f) ? "Icône" : "Cartouche";
+}
+const nomCible = (m, cible) => cible === "cart" && m ? nomCart(m) : NOMS_CIBLE[cible];
 // L'image actuelle de la cible choisie (jeux : affiche, cartouche ou boîte)
 const imageCible = (m, cible = affChoix?.cible || "affiche") => cible === "affiche" ? { image: m.image, miniature: m.miniature } : (m.imgs?.[cible] || { image: "", miniature: "" });
 function majGrilleAffiches(m, enCours, erreur) {
   if (!$("aff-grille")) return;
   const cible = affChoix.cible, act = imageCible(m);
-  if ($("aff-cible")) $("aff-cible").innerHTML = Object.entries(NOMS_CIBLE).filter(([k]) => k !== "affiche").map(([k, n]) => `<button data-aff-cible="${k}" aria-pressed="${k === cible}">${n}</button>`).join("");
+  $("aff-grille").dataset.cible = cible;   // jeux : images montrées entières (cartouches, artworks larges)
+  if ($("aff-cible")) $("aff-cible").innerHTML = ["boite", "cart", "fiche"].map(k => `<button data-aff-cible="${k}" aria-pressed="${k === cible}">${nomCible(m, k)}</button>`).join("");
   $("aff-info-txt").textContent = cible === "affiche" ? "Seulement des affiches en hauteur : les images larges (logos, captures) sont écartées."
-    : cible === "cart" ? "Image montrée en mode « Cartouches et disques » (jeu PC : son icône). Sans image ici, c'est la boîte qui sert."
+    : cible === "cart" ? `Image montrée en mode « Cartouches » : ${nomCart(m) === "Disque" ? "le disque" : nomCart(m) === "Icône" ? "l'icône du jeu" : "la cartouche"}, montrée telle quelle. Sans image ici, c'est la boîte qui sert, dans une ${nomCart(m) === "Disque" ? "forme de disque" : "coque"} dessinée.`
+    : cible === "fiche" ? "Facultatif : image montrée seulement en haut de la fiche (artwork, capture…). Sans image ici, c'est la boîte."
     : "Image du jeu : en mode « Boîtes » et dans la fiche (jeu PC : son affiche).";
   const actuelle = (act.miniature || act.image) ? `<div class="aff"><span class="aff-v on">${vignette({ titre: m.titre, ...act })}<span class="coche">${ic("ok")}</span></span><small>Actuelle${cible !== "affiche" ? ` · <button class="lien-txt" data-action="aff-enlever">enlever</button>` : ""}</small></div>` : "";
   $("aff-grille").innerHTML = actuelle + affChoix.liste.filter(a => a.image !== act.image).map(a => `<button class="aff" data-aff="${affChoix.liste.indexOf(a)}">
@@ -1729,13 +1757,16 @@ function appliquerImageJeu(m, cible, { image = "", miniature = "" }) {
     const x = medias.get(m.id);
     if (mini && x && x.imgs[cible].image === image) { x.imgs = { ...x.imgs, [cible]: { image, miniature: mini } }; ecrireMedia(x); rafraichir(); }
   });
-  afficherToast(image || miniature ? `Image « ${NOMS_CIBLE[cible]} » changée` : `Image « ${NOMS_CIBLE[cible]} » enlevée`, () => poser(avant));
+  afficherToast(image || miniature ? `Image « ${nomCible(m, cible)} » changée` : `Image « ${nomCible(m, cible)} » enlevée`, () => poser(avant));
 }
-// Google Images : ouvre la recherche « titre (année) affiche / jaquette / couverture » dans un nouvel onglet.
+// Google Images : ouvre la recherche « titre (année) affiche / couverture » dans un nouvel onglet.
+// Jeux (v0.19) : « titre support boîte / disque / cartouche / icône / artwork » selon l'image choisie.
+// Saison d'une série : « titre saison N affiche ».
 // Là-bas : appui long sur l'image › « Copier l'adresse de l'image », puis revenir et toucher « Coller ».
-function ouvrirGoogleImages(m) {
-  const mot = { film: "affiche", serie: "affiche", jeu: "jaquette", livre: "couverture" }[m.type];
-  const q = [m.titre, m.annee, mot].filter(Boolean).join(" ");
+function ouvrirGoogleImages(m, cible = "boite", saison = 0) {
+  const mot = m.type === "jeu" ? { boite: "boîte", cart: nomCart(m).toLowerCase(), fiche: "artwork" }[cible] || "boîte"
+    : saison ? `saison ${saison} affiche` : { film: "affiche", serie: "affiche", livre: "couverture" }[m.type];
+  const q = [m.titre, m.type === "jeu" && m.support ? m.support : m.annee, mot].filter(Boolean).join(" ");
   ouvrirDansNavigateur("https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(q));
 }
 // Ouvre une adresse dans le navigateur principal du téléphone (pas dans une petite fenêtre au sein
@@ -3597,7 +3628,7 @@ document.addEventListener("click", e => {
     case "choisir-affiche": if (m) aller(adresseFiche(m.id) + "&affiche"); return;
     case "aff-fichier": $("aff-fichier").click(); return;
     case "aff-enlever": if (m && affChoix && affChoix.cible !== "affiche") appliquerImageJeu(m, affChoix.cible, {}); return;
-    case "aff-google": if (m) ouvrirGoogleImages(m); return;
+    case "aff-google": if (m) ouvrirGoogleImages(m, affChoix?.id === m.id ? affChoix.cible : "boite"); return;
     case "aff-coller": if (m) collerAffiche(m, true, $("aff-lien")); return;
     case "aff-url-ok": {
       const url = lienValide($("aff-url").value);
@@ -3728,6 +3759,7 @@ document.addEventListener("click", e => {
       { titre: `Saison ${n}` },
       { id: "date", html: `${ic("calendrier", "s")}Ajouter une date` },
       ...(s0.passages.length ? [{ id: "sans-date", html: `${ic("x", "s")}Enlever les dates` }] : []),
+      { id: "google", html: `${ic("cherche", "s")}Image : chercher sur Google` },
       { id: "image", html: `${ic("lien", "s")}Image : coller un lien…` },
       ...(s0.image ? [{ id: "image-serie", html: `${ic("photo", "s")}Image de la série` }] : []),
       { id: "suppr", html: `${ic("poubelle", "s")}Supprimer la saison`, danger: true }
@@ -3736,6 +3768,7 @@ document.addEventListener("click", e => {
       const c = choix[i]?.id;
       if (c === "date") ouvrirPopDate(m, { saison: n });
       else if (c === "sans-date") majSaison(m, n, s => { s.passages = []; });
+      else if (c === "google") ouvrirGoogleImages(m, "", n);
       else if (c === "image") demander(`Image de la saison ${n}`, "", { aide: "Adresse de l'image (https://…)", coller: true }).then(texte => {
         const u = lienValide(texte || ""), f = medias.get(m.id);
         if (u && f) majSaison(f, n, s => { s.image = u; }); else if (texte) afficherToast("Adresse d'image non valide", null, "", true);
@@ -4029,7 +4062,7 @@ const COLONNES = [
   { header: "Genres", key: "genres", width: 24 }, { header: "Tags", key: "tags", width: 20 },
   { header: "Saga", key: "saga", width: 22, seul: ["livre", "film", "jeu", "court"] }, { header: "Tome", key: "tome", width: 6, seul: ["livre", "film", "jeu", "court"] },
   { header: "Saisons", key: "saisons", width: 16, seul: ["serie"] }, { header: "Avis", key: "avis", width: 40 },
-  { header: "Image", key: "image", width: 30, sauf: ["jeu"] }, { header: "Image boîte", key: "imgBoite", width: 30, seul: ["jeu"] }, { header: "Image cartouche", key: "imgCart", width: 30, seul: ["jeu"] },
+  { header: "Image", key: "image", width: 30, sauf: ["jeu"] }, { header: "Image boîte", key: "imgBoite", width: 30, seul: ["jeu"] }, { header: "Image cartouche", key: "imgCart", width: 30, seul: ["jeu"] }, { header: "Image fiche", key: "imgFiche", width: 30, seul: ["jeu"] },
   { header: "Affiche choisie", key: "afficheChoisie", width: 14, sauf: ["jeu"] }, { header: "À vérifier", key: "aVerifier", width: 10 },
   { header: "Ajouté le", key: "ajoute", width: 12 }
 ];
@@ -4099,7 +4132,7 @@ async function exporterExcel() {
         genres: m.genres.join(", "), tags: m.tags.join(", "),
         saga: sagaPar(m.saga)?.nom || "", tome: m.tome || "",
         saisons: suiviSaisons(m) ? resumeSaisons(m) : "", avis: m.avis,
-        image: m.image, imgBoite: m.imgs.boite.image, imgCart: m.imgs.cart.image, afficheChoisie: ouiNon(m.afficheChoisie), aVerifier: ouiNon(m.aVerifier), ajoute: dateCourte(m.cree)
+        image: m.image, imgBoite: m.imgs.boite.image, imgCart: m.imgs.cart.image, imgFiche: m.imgs.fiche.image, afficheChoisie: ouiNon(m.afficheChoisie), aVerifier: ouiNon(m.aVerifier), ajoute: dateCourte(m.cree)
       })));
       // Vraies images dans les colonnes image (affiche ; jeux : boîte et cartouche)
       colsDe(t.id).forEach((c, col) => {
@@ -4189,8 +4222,9 @@ async function importerExcel(champ) {
     // Jeux : colonnes « Image boîte » / « Image cartouche » (cartouche, disque ou icône PC). Même adresse qu'avant :
     // on garde la copie déjà faite ; ancien fichier sans ces colonnes : on garde les images de l'appli.
     const colImgs = lignes.some(l => Object.keys(l).includes("Image boîte"));
-    const imgDe = (url, avant, copie) => {
-      if (!colImgs) return avant;
+    const colFiche = lignes.some(l => Object.keys(l).includes("Image fiche"));   // (v0.19) ancien fichier sans : image gardée
+    const imgDe = (url, avant, copie, col = colImgs) => {
+      if (!col) return avant;
       url = lienValide(url);
       if (copie) return { image: url, miniature: copie, essais: 0 };   // image posée dans la case Excel
       return url && avant?.image === url ? avant : { image: url, miniature: "", essais: 0 };
@@ -4207,7 +4241,7 @@ async function importerExcel(champ) {
         support: l["Support"], genres: String(l["Genres"] || "").split(","), tags: String(l["Tags"] || "").split(","),
         avis: l["Avis"], image: type === "jeu" ? l["Image boîte"] : l["Image"],
         miniature: l._img("Affiche") || a?.miniature, mq: l._img("Affiche") ? 2 : a?.mq,
-        imgs: { boite: imgDe(l["Image boîte"], a?.imgs?.boite, l._img("Boîte")), cart: imgDe(l["Image cartouche"], a?.imgs?.cart, l._img("Cartouche")) }, afficheChoisie: simplifier(l["Affiche choisie"]) === "oui", aVerifier: simplifier(l["À vérifier"]) === "oui",
+        imgs: { boite: imgDe(l["Image boîte"], a?.imgs?.boite, l._img("Boîte")), cart: imgDe(l["Image cartouche"], a?.imgs?.cart, l._img("Cartouche")), fiche: imgDe(l["Image fiche"], a?.imgs?.fiche, "", colFiche) }, afficheChoisie: simplifier(l["Affiche choisie"]) === "oui", aVerifier: simplifier(l["À vérifier"]) === "oui",
         saisons: listeSaisons ? { actif: true, liste: listeSaisons }
           : saisons ? { actif: true, total: +saisons[2], vues: Array.from({ length: +saisons[1] }, (_, k) => k + 1) } : a?.saisons,
         saga: colSaga ? sagaDe(type, l["Saga"]) : (a?.saga || ""), tome: colSaga ? l["Tome"] : a?.tome, wd: a?.wd, sagaCherchee: !!l["Saga"] || a?.sagaCherchee, sagaManuel: a?.sagaManuel,
