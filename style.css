@@ -1203,7 +1203,7 @@ body.pc .sec-prio { color: var(--acc); }
 /* Vraie photo de cartouche / disque / icône : montrée seule (pas de coque dessinée autour), posée en bas,
    entière ; le relief (épaisseur, ombre) suit le contour de la photo */
 .ct-photo { --cc: transparent; --et: 0; --rad: 0; --clip: none; --biseau: none; --relief: none; --ep: rgba(0, 0, 0, .4); }
-.ct-photo:not(.ct-icone):not(.ct-tel) { --w: 100%; --ar: 2 / 3; }
+.ct-photo:not(.ct-icone):not(.ct-tel):not(.ct-disque) { --w: 100%; --ar: 2 / 3; }
 .ct-photo > .ct-c::before, .ct-photo > .ct-c::after, .ct-photo .ct-e::after { display: none; }
 .ct-photo .ct-e { border-radius: 0; }
 .ct-photo .ct-e:has(img) { background: none !important; }
@@ -1232,3 +1232,12 @@ body.pc .fi-flou .fi-aff.fa-r { width: calc(112px * var(--jq, 1) * sqrt(var(--r)
 .fi-aff.fa-jeu { box-shadow: 0 0 0 1px rgba(var(--oc), .14); }   /* une boîte au haut blanc reste visible sur la fiche */
 body.tel .btn.outil.mode-jeux > .ic:first-child { display: none; }   /* téléphone : le mot suffit, place gardée pour le tri */
 #aff-grille:not([data-cible="affiche"]) .aff-v .vg img { object-fit: contain; }
+/* v0.19.1 : vraie photo de disque détourée toute seule : découpée en rond, trou du milieu percé (masque de .ct-disque),
+   légèrement zoomée pour manger une fine marge blanche autour du disque ; le reflet tournant reste */
+.ct-photo.ct-disque { --w: 94%; --ar: 1; --rad: 50%; }
+.ct-photo.ct-disque.ct-mini { --w: 70%; }
+.ct-photo.ct-disque .ct-e { border-radius: 50%; }
+.ct-photo.ct-disque .ct-e img { object-fit: cover; object-position: 50% 50%; transform: scale(1.04); }
+.ct-photo.ct-disque .ct-e::after { display: block; }
+/* trou à la taille d'un vrai CD / DVD (15 mm sur 120 mm = 12,5 % du rayon ; le dégradé « circle » se mesure jusqu'au coin) */
+.ct-photo.ct-disque > .ct-c { -webkit-mask: radial-gradient(circle, transparent 8.6%, #000 9.2%); mask: radial-gradient(circle, transparent 8.6%, #000 9.2%); }

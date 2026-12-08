@@ -1,5 +1,8 @@
 # Médiathèque — journal des nouveautés
 
+## v0.19.1 — 2026-12-08
+- Mode Cartouches : une **vraie photo de disque** (PlayStation, Wii, GameCube…) est détourée toute seule : découpée en rond, trou du milieu percé, fine marge autour enlevée. Le fond blanc d'une photo carrée disparaît.
+
 ## v0.19.0 — 2026-12-08
 - **Jeux, mode Cartouches** : une vraie photo de cartouche, de disque ou d'icône s'affiche seule (avant : collée dans une coque dessinée, une cartouche dans une cartouche). Sans photo, la coque dessinée reste.
 - **Bouton Boîtes / Cartouches** : le mode actuel est écrit en toutes lettres, avec des flèches ; le toucher passe à l'autre.
