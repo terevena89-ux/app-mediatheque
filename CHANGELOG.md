@@ -10,6 +10,17 @@
 - **Textes selon le type** : Tome n° 3 / Film n° 3 / Jeu n° 3 / Épisode n° 3, « 7 tomes », « 5 films »…
 - **Bug corrigé** : ⋯ › Saga… n'affichait que les 30 premières sagas ; maintenant toutes, avec une recherche.
 - Excel : colonne « Tome » = numéro dans la saga ; onglet Sagas avec une colonne **Ordre** (Chronologique / Manuel), reprise à l'import.
+## v0.19.1 — 2026-12-08
+- Mode Cartouches : une **vraie photo de disque** (PlayStation, Wii, GameCube…) est détourée toute seule : découpée en rond, trou du milieu percé, fine marge autour enlevée. Le fond blanc d'une photo carrée disparaît.
+
+## v0.19.0 — 2026-12-08
+- **Jeux, mode Cartouches** : une vraie photo de cartouche, de disque ou d'icône s'affiche seule (avant : collée dans une coque dessinée, une cartouche dans une cartouche). Sans photo, la coque dessinée reste.
+- **Bouton Boîtes / Cartouches** : le mode actuel est écrit en toutes lettres, avec des flèches ; le toucher passe à l'autre.
+- **Boîtes PC (et boîtes en carton)** : le dessus de la boîte est dessiné en sombre, comme la tranche (avant : une bande vide, blanche en thème clair).
+- **Fiche d'un jeu** : la boîte à plat, dans un cadre qui prend sa forme (Switch fine, DS presque carrée, SNES couchée…), sans rognage ; si la boîte est très large, le titre passe dessous.
+- **3e image « Fiche »** (facultative, jeux) : montrée seulement en haut de la fiche à la place de la boîte (artwork, capture…). Onglet « Fiche » dans Choisir l'image ; colonne « Image fiche » dans l'Excel.
+- Choisir l'image : le 2e onglet s'appelle **Disque**, **Icône** ou **Cartouche** selon le support. **Google Images** cherche « titre support boîte », « … disque / cartouche / icône png » (png : images détourées, sans fond), ou « artwork » pour l'image Fiche.
+- Séries : menu d'une saison › **Image : chercher sur Google** (« titre saison N affiche »).
 
 ## v0.18.2 — 2026-12-08
 - **Trier › Compléter plus agréable** : chaque bloc rempli (Note, date, Affiche, Tags) passe au vert avec une coche qui se dessine.
