@@ -10,6 +10,9 @@
 - **Textes selon le type** : Tome n° 3 / Film n° 3 / Jeu n° 3 / Épisode n° 3, « 7 tomes », « 5 films »…
 - **Bug corrigé** : ⋯ › Saga… n'affichait que les 30 premières sagas ; maintenant toutes, avec une recherche.
 - Excel : colonne « Tome » = numéro dans la saga ; onglet Sagas avec une colonne **Ordre** (Chronologique / Manuel), reprise à l'import.
+## v0.19.2 — 2026-12-08
+- Mode Cartouches : les **cartouches Switch, DS et 3DS** sont plus petites, à peu près de la taille d'une icône de jeu PC (dessinées ou en vraie photo).
+
 ## v0.19.1 — 2026-12-08
 - Mode Cartouches : une **vraie photo de disque** (PlayStation, Wii, GameCube…) est détourée toute seule : découpée en rond, trou du milieu percé, fine marge autour enlevée. Le fond blanc d'une photo carrée disparaît.
 

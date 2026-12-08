@@ -1294,7 +1294,7 @@ body.pc .sec-prio { color: var(--acc); }
 /* Vraie photo de cartouche / disque / icône : montrée seule (pas de coque dessinée autour), posée en bas,
    entière ; le relief (épaisseur, ombre) suit le contour de la photo */
 .ct-photo { --cc: transparent; --et: 0; --rad: 0; --clip: none; --biseau: none; --relief: none; --ep: rgba(0, 0, 0, .4); }
-.ct-photo:not(.ct-icone):not(.ct-tel):not(.ct-disque) { --w: 100%; --ar: 2 / 3; }
+.ct-photo:not(.ct-icone):not(.ct-tel):not(.ct-disque):not(.ct-switch):not(.ct-ds) { --w: 100%; --ar: 2 / 3; }
 .ct-photo > .ct-c::before, .ct-photo > .ct-c::after, .ct-photo .ct-e::after { display: none; }
 .ct-photo .ct-e { border-radius: 0; }
 .ct-photo .ct-e:has(img) { background: none !important; }
@@ -1332,3 +1332,7 @@ body.tel .btn.outil.mode-jeux > .ic:first-child { display: none; }   /* téléph
 .ct-photo.ct-disque .ct-e::after { display: block; }
 /* trou à la taille d'un vrai CD / DVD (15 mm sur 120 mm = 12,5 % du rayon ; le dégradé « circle » se mesure jusqu'au coin) */
 .ct-photo.ct-disque > .ct-c { -webkit-mask: radial-gradient(circle, transparent 8.6%, #000 9.2%); mask: radial-gradient(circle, transparent 8.6%, #000 9.2%); }
+/* v0.19.2 : cartouches Switch, DS et 3DS à peu près de la taille d'une icône PC (62 % de large, carrée) :
+   de vraies petites cartouches à côté des boîtes et disques. Une vraie photo garde ce format (montrée entière dedans). */
+.ct-switch { --w: 46%; }
+.ct-ds { --w: 60%; }
