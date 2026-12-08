@@ -1,5 +1,18 @@
 # Médiathèque — journal des nouveautés
 
+## v0.18.0 — 2026-12-08
+- **Adolescence** : nouvelle date sans date précise, comme Enfance. Dans la frise : Enfance tout au début, Adolescence juste avant 2010 (si des dates d'avant 2010 existent, elle prend la place de décembre 2009 dans la frise horizontale).
+- **Trier › « Enfance ? »** (provisoire) : les fiches datées Enfance défilent ; glisser à gauche = garder Enfance (elle ne revient plus), à droite = passer en Adolescence. Bouton Retour pour annuler. L'onglet disparaît quand tout est trié.
+- **Ajouter une date = pop-up centré** (téléphone et PC) : « + Ajouter » ne déroule plus la fiche. Pareil pour modifier une date et pour la date d'une saison.
+- Raccourcis : **Récemment…** (remplace « Vu aujourd'hui » et « Commencé aujourd'hui ») ouvre les 2 dernières semaines, du lundi au dimanche, avec Fini le… / Commencé le… (films : Vu le… seulement) ; toucher un jour l'ajoute.
+- **À sa sortie** : petit pop-up avec la date trouvée (au jour près quand elle est connue, en France si possible), modifiable, et un bouton « Vérifier sur Google ».
+- **Depuis…** (ex-« En cours ») : une ligne à part sous la grille, avec une icône sablier et un interrupteur ; la grille passe en violet.
+- Boutons **Saisons** et **Toute l'année** retirés : « été 2023 » ou « 2019 » tapés dans la case marchent toujours.
+- Bandeau d'années (téléphone) : l'année en cours n'est plus collée au bord sous le fondu, elle se centre.
+- **Passer en En cours / Vu** (ou ajouter une fiche avec ce statut, depuis Ajouter, Voir aussi, le menu d'appui long ou le tableau) : pop-up « Ajouter une date ? » avec Récemment…, Autre date…, Non (sans date), Annuler (rien ne change). Plus de mois ajouté tout seul ni de message « ajouter décembre ? ».
+- Page **En cours** : plus de tri par note (si « Note » est choisi, elle se range par ajout récent) ; les fiches en cours ne sont plus dans Trier › Note.
+- Tri par **titre** : plus d'en-têtes A, B, C dans les listes ; la lettre reste dans la bulle de la barre de défilement rapide.
+
 ## v0.17.0 — 2026-12-07
 - **En priorité** : une fiche « À voir / À jouer / À lire » (ou À revoir, Infini) peut passer en priorité. Elle remonte dans une section « En priorité » tout en haut de la page, rangée selon le tri choisi ; **5 au maximum par type** (Films, Jeux…), au-delà un message demande d'en retirer une.
 - La priorité **s'enlève toute seule** dès que la fiche passe En cours, Vu, En réserve ou Abandonné (ou n'est plus À revoir).

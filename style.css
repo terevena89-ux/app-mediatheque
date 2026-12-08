@@ -338,8 +338,11 @@ body.tel .panneau { display: none; }
 .per-texte { width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); outline: none; }
 .per-texte:focus { border-color: var(--acc); }
 .per-corps { display: flex; flex-direction: column; gap: 8px; }
-.per-ans { position: relative; display: flex;gap: 2px; overflow-x: auto; padding: 0 calc(50% - 27px);scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+/* (marges de part et d'autre = 2 cales vides : sur téléphone, la marge de droite d'un bandeau qui défile était ignorée
+   et l'année en cours restait collée au bord, sous le fondu) */
+.per-ans { position: relative; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
 .per-ans::-webkit-scrollbar { display: none; }
+.per-ans::before, .per-ans::after { content: ""; flex: 0 0 calc(50% - 29px); }
 .per-ans button { flex: 0 0 auto; width: 54px; height: 30px; border-radius: 15px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; transition: background-color .2s, color .2s; }
 .per-ans button.dans { color: var(--ink); font-weight: 600; }
 .per-ans button.on { background: var(--acc); color: var(--acc-ink); font-weight: 700; }
@@ -350,13 +353,19 @@ body.tel .panneau { display: none; }
 .per-mois button.dans { background: var(--acc-soft); }
 .per-mois button.bout, .per-jours button.bout { background: var(--acc); color: var(--acc-ink); font-weight: 700; }
 .per-mois button:disabled, .per-jours button:disabled { background: none; box-shadow: none; color: var(--faint); }
-.per-mois button:active, .per-jours button:active, .per-ans button:active, .per-lien:active, .per-sai:active { transform: scale(.92); transition-duration: .08s; }
+/* « Depuis… » activé : la grille passe à la couleur « en cours » */
+.per-mois.ouvert button.dans { background: color-mix(in srgb, var(--st-encours) 14%, var(--surface)); }
+.per-mois.ouvert button.bout { background: var(--st-encours); color: #fff; }
+.per-mois button:active, .per-jours button:active, .per-ans button:active, .per-lien:active, .per-depuis:active { transform: scale(.97); transition-duration: .08s; }
 .per-liens { display: flex; flex-wrap: wrap; gap: 4px; }
 .per-lien { height: 28px; padding: 0 10px; border-radius: 14px; color: var(--acc); font-size: 12.5px; font-weight: 500; transition: background-color .2s, transform .38s var(--ressort); }
 .per-lien.on { background: var(--acc-soft); }
-.per-saisons { display: flex; gap: 4px; flex-wrap: wrap; }
-.per-sai { height: 28px; padding: 0 10px; white-space: nowrap; border-radius: 14px; font-size: 12.5px; background: var(--surface); transition: background-color .2s, color .2s, transform .38s var(--ressort); }
-.per-sai.on { background: var(--acc); color: var(--acc-ink); }
+/* « Depuis… (pas encore fini) » : une ligne à part, sous la grille, avec un interrupteur */
+.per-depuis { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 44px; padding: 8px 2px 0; border-top: 1px solid var(--line); color: var(--st-encours); text-align: left; transition: transform .38s var(--ressort); }
+.per-depuis > .ic { width: 17px; height: 17px; flex-shrink: 0; }
+.per-depuis span { flex: 1; font-size: 13.5px; font-weight: 600; display: flex; flex-direction: column; }
+.per-depuis small { font-size: 11.5px; font-weight: 400; color: var(--muted); }
+.per-depuis .tog.on { background: var(--st-encours); }
 .per-bas { display: flex; align-items: center; gap: 10px; }
 .per-res { flex: 1; min-width: 0; display: flex; }
 .per-res .vide { color: var(--faint); padding-left: 4px; }
@@ -733,12 +742,54 @@ body.pc .pastille-st { height: 40px; font-size: 13.5px; }
 .tri-bloc .v.note { gap: 4px; flex-wrap: nowrap; }
 .tri-rev { margin-left: auto; height: 30px; padding: 0 8px; gap: 4px; font-size: 11.5px; }
 .tri-avis { margin-top: 0; min-height: 56px; }
-/* Formulaire de date : raccourcis (À sa sortie, Vu aujourd'hui, Commencé aujourd'hui, Enfance) */
+/* Formulaire de date : raccourcis (Récemment…, À sa sortie, Enfance, Adolescence) */
 .per-rapides { display: flex; flex-wrap: wrap; gap: 5px; }
 .per-rap { height: 28px; padding: 0 10px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--acc) 35%, var(--line)); color: var(--acc); font-size: 12px; font-weight: 500;
   background: var(--acc-soft); white-space: nowrap; transition: transform .38s var(--ressort), opacity .2s; }
 .per-rap:active { transform: scale(.92); transition-duration: .08s; }
 .per-rap:disabled { opacity: .6; }
+.per-rap.fort { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
+
+/* Pop-ups centrés (dates) : par-dessus tout, au milieu de l'écran, aussi sur téléphone */
+.dm-voile.pop-voile { z-index: 56; }
+.dm-voile.pop-voile.centre { padding: 16px; }
+.dm.pop:focus { outline: none; }
+.pop-voile.centre .dm.pop { max-width: 400px; max-height: calc(100dvh - 32px); overflow-y: auto; border-radius: 16px; padding: 14px 14px 16px; }
+.pop-tete { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px -6px 8px 0; }
+.dm .pop-tete h3 { margin: 0; }
+.pop.pop-date .per { margin: 0; padding: 0; background: none; }
+.pop-choix { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.pop-choix .btn { height: 46px; font-size: 14.5px; }
+.btn.doux { background: var(--acc-soft); color: var(--acc); box-shadow: none; }
+.btn.lien { background: none; box-shadow: none; }
+.rouge-txt { color: var(--st-abandon); }
+/* « Récemment… » : 2 semaines du lundi au dimanche */
+.pop-rec .rec-mode { margin-bottom: 10px; }
+.pop-rec .rec-mode button[aria-pressed="true"] { background: var(--st-fini); color: #fff; }
+.pop-rec.debut .rec-mode button[aria-pressed="true"] { background: var(--st-encours); }
+.rec-grille { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; }
+.rec-grille > span { font-size: 11px; color: var(--muted); padding-bottom: 2px; }
+.rec-grille button { height: 46px; border-radius: 8px; background: var(--sunk); font-size: 15px; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1;
+  transition: transform .38s var(--ressort), background-color .2s; }
+.rec-grille button small { font-size: 9.5px; color: var(--muted); }
+.rec-grille button.auj { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--acc); font-weight: 700; }
+.rec-grille button.auj small { color: var(--acc); }
+.rec-grille button:disabled { background: none; color: var(--faint); }
+.rec-grille button:not(:disabled):active { transform: scale(.9); transition-duration: .08s; background: var(--st-fini); color: #fff; }
+.pop-rec.debut .rec-grille button:not(:disabled):active { background: var(--st-encours); }
+.dm p.rec-aide { margin: 10px 0 8px; font-size: 12.5px; }
+.pop-rec .dm-btns { align-items: center; }
+/* « À sa sortie » */
+.dm p.sor-info { font-size: 13px; }
+.sor-champ { display: block; width: 100%; }
+.dm p.sor-lu { margin: 6px 0 10px; min-height: 18px; font-size: 13px; color: var(--st-fini); }
+.dm p.sor-lu.ko { color: var(--st-abandon); }
+.sor-google { width: 100%; margin-bottom: 12px; }
+/* Trier › Enfance ? : à droite = Ado (violet), à gauche = Enfance (gris) */
+.enf-carte .dec-etiq.vu { color: var(--st-encours); }
+.enf-carte .dec-etiq.non { color: var(--st-reserve); }
+.dec-rond.enf-ado { color: var(--st-encours); }
+.dec-rond.enf-garder { color: var(--st-reserve); }
 
 /* =========================================================
    v0.9.3 : étapes dans les listes, zoom, barre de défilement rapide

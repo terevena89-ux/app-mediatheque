@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.17.0";
+const VERSION = "v0.18.0";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 const TYPES = [
@@ -167,11 +167,15 @@ function lireBout(s) {
 }
 // Lit un passage. Pour une période, les infos (mois, jour, précision) sont celles de la FIN
 // (c'est là qu'on l'a fini) ; « debut » = numéro du mois de début ; « ouvert » = pas encore fini.
-// « enfance » = vu quand j'étais petit, sans date précise : rangé tout au début de la frise (avant 2012)
-const ENFANCE = "enfance";
+// Deux « blocs » sans date précise :
+//   « enfance »     = vu quand j'étais petit : rangé tout au début de la frise
+//   « adolescence » = vu ado (à partir de 2010) : rangé juste avant 2010 (après d'éventuelles dates d'avant 2010)
+const ENFANCE = "enfance", ADO = "adolescence", ADO_AN = 2010;
+const estBloc = p => p === ENFANCE || p === ADO;
 function lireDate(s) {
   s = String(s || "");
-  if (s === ENFANCE) return { precision: "enfance", enfance: true, an: null, mois: 0, jour: 0 };
+  if (s === ENFANCE) return { precision: "enfance", enfance: true, bloc: "Enfance", an: null, mois: 0, jour: 0 };
+  if (s === ADO) return { precision: "ado", ado: true, bloc: "Adolescence", an: null, mois: ADO_AN * 12 - 1, jour: 0 };
   if (!s.includes("/")) return lireBout(s);
   const [x, y] = s.split("/"), de = lireBout(x), fin = y ? lireBout(y) : null;
   if (!de || (y && !fin)) return null;
@@ -181,7 +185,8 @@ function lireDate(s) {
 const dateValide = s => !!lireDate(String(s || "").trim());
 const estOuvert = p => !!lireDate(p)?.ouvert;
 // Valeur pour trier les dates (plus grand = plus récent)
-const valeurDate = s => { const d = lireDate(s); return d ? d.mois + (d.jour ? d.jour / 32 : .5) : -1; };
+// (Adolescence : après tout décembre 2009, avant janvier 2010)
+const valeurDate = s => { const d = lireDate(s); return !d ? -1 : d.ado ? d.mois + .99 : d.mois + (d.jour ? d.jour / 32 : .5); };
 const valeurBout = s => { const d = lireBout(s); return d ? d.mois + (d.jour ? d.jour / 32 : d.precision === "annee" ? 0 : .5) : -1; };
 // « 12 mars 2024 », « mars 2024 », « 2024 »
 function texteBout(d, court, avecAn = true) {
@@ -194,7 +199,7 @@ function texteBout(d, court, avecAn = true) {
 function texteDate(s, court = false) {
   const d = lireDate(s);
   if (!d) return "";
-  if (d.enfance) return "Enfance";
+  if (d.bloc) return d.bloc;
   if (!d.periode) return texteBout(d, court);
   if (d.ouvert) return `depuis ${texteBout(d.de, court)}`;
   // Même année des deux côtés : l'année n'est écrite qu'une fois, à la fin
@@ -281,6 +286,8 @@ function normaliser(id, d) {
     coeur: !!d.coeur,
     // « En priorité » (v0.17) : remonte en haut de « À voir », 5 au plus par type ; s'enlève toute seule (prioPossible)
     prio: !!d.prio,
+    // Trier › « Enfance ? » (provisoire) : j'ai confirmé que c'était bien l'enfance (ne plus la proposer)
+    enfanceOK: !!d.enfanceOK,
     passages: fusionnerDebut(liste(d.passages).map(migrerDate).map(p => dUneTraite(d.type) && p.endsWith("/") ? p.slice(0, -1) : p).filter(dateValide),
       lireBout(String(d.debut || "")) ? d.debut : "", dUneTraite(d.type) && d.statut === "encours" ? "fini" : d.statut),
     support: String(d.support || "").trim(),
@@ -395,11 +402,12 @@ function fusionnerDebut(passages, debut, statut) {
   if (der && !der.includes("/") && valeurBout(debut) < valeurBout(der)) passages[k] = `${debut}/${der}`;
   return trierPassages(passages);
 }
-// Changement de statut : « En cours » ouvre une période (depuis ce mois-ci), « Vu » / « Abandonné » la ferme
-// (au mois actuel), « À voir » / « En réserve » l'enlève.
+// Changement de statut : « Vu » / « Abandonné » ferme une période en cours (au mois actuel),
+// « À voir » / « En réserve » l'enlève. « En cours » n'ajoute plus rien tout seul (v0.18 : le pop-up
+// « Ajouter une date ? » demande quand on a commencé).
 function periodeSelonStatut(x, statut) {
   const mois = moisActuel();
-  if (statut === "encours") { if (!x.passages.some(estOuvert)) x.passages = trierPassages([...x.passages, `${mois}/`]); return; }
+  if (statut === "encours") return;
   if (statut === "avoir" || statut === "reserve") { x.passages = x.passages.filter(p => !estOuvert(p)); return; }
   const ouvert = x.passages.find(estOuvert);
   if (ouvert) {
@@ -684,7 +692,7 @@ let ui = {
   type: TYPES.some(t => t.id === reglages.type) ? reglages.type : "film",
   page: [0, 1, 2].includes(reglages.page) ? reglages.page : 0,
   recherche: "", filtres: new Set(), friseTypes: new Set(),
-  ajoutPassage: false, per: null, vaOnglet: "proches",
+  vaOnglet: "proches",
   sagasOuvertes: new Set(), seriesOuvertes: new Set()   // piles déroulées (sagas) et séries déroulées (saisons)
 };
 let adresse = lireAdresse();
@@ -706,7 +714,7 @@ function router() {
   sortieModif = false;
   const avant = adresse;
   adresse = lireAdresse();
-  if (avant.fiche !== adresse.fiche) { ui.ajoutPassage = false; ui.per = null; ui.perSaison = null; ui.vaOnglet = "proches"; ui.vaOuvert = false; }
+  if (avant.fiche !== adresse.fiche) { ui.vaOnglet = "proches"; ui.vaOuvert = false; }
   // Retour sur la fiche d'où on avait ouvert un titre de « Voir aussi » : la liste est rouverte
   if (vaRetour && adresse.fiche === vaRetour.id) { ui.vaOuvert = true; ui.vaOnglet = vaRetour.onglet; vaRetour = null; }
   if (!adresse.fiche) vaRetour = null;
@@ -795,8 +803,10 @@ function correspond(m) {
   return true;
 }
 const rangSupport = m => { if (!m.support) return 1e4; const i = donnees.supports.indexOf(m.support); return i < 0 ? 1e3 : i; };
-function trier(liste) {
-  const tri = reglages.tris[ui.type] || "ajout";
+// Le tri choisi pour ce type ; la page En cours (1) ne se range pas par note (pas encore fini) : ajout récent à la place
+const triDe = page => { const t = reglages.tris[ui.type] || "ajout"; return t === "note" && page === 1 ? "ajout" : t; };
+function trier(liste, page = null) {
+  const tri = triDe(page);
   const fr = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
   const f = {
     ajout: (a, b) => b.cree - a.cree,
@@ -850,7 +860,7 @@ function contenuPage(i, type = ui.type) {
     prio = trier(duType.filter(m => enPrio(m) && choix.includes(categorieAvoir(m))));
     sections = CATS_AVOIR(type).filter(c => choix.includes(c.cle)).map(c => ({ ...c, liste: trier(duType.filter(m => categorieAvoir(m) === c.cle && !enPrio(m))) }));
   } else if (i === 1) {
-    sections = [{ cle: "encours", titre: "", liste: trier(duType.filter(m => statutsDe1(m).has("encours"))) }];
+    sections = [{ cle: "encours", titre: "", liste: trier(duType.filter(m => statutsDe1(m).has("encours")), 1) }];
   } else {
     sections = [{ cle: "fini", titre: "", liste: trier(duType.filter(m => statutsDe1(m).has("fini"))) },
       { cle: "abandon", titre: "Abandonnés", liste: trier(duType.filter(m => statutsDe1(m).has("abandon"))), pale: true }];
@@ -896,7 +906,7 @@ function etapeDe(m, tri) {
   if (tri === "plateforme") return m.support || "Sans plateforme";
   if (tri === "vu") {
     const d = lireDate(dernierPassage(m));
-    return !d ? "Pas de date" : d.enfance ? "Enfance" : String(Math.floor(d.mois / 12));
+    return !d ? "Pas de date" : d.bloc || String(Math.floor(d.mois / 12));
   }
   if (!m.cree) return "Plus ancien";
   const d = new Date(m.cree);
@@ -904,11 +914,15 @@ function etapeDe(m, tri) {
 }
 // Une liste avec ses titres d'étapes (seulement s'il y a au moins 2 étapes différentes).
 // Chaque élément = { m } (une fiche), { m, saga } (une pile) ou { m, saison } (une saison seule).
-function avecEtapes(elements, dessiner) {
-  const tri = reglages.tris[ui.type] || "ajout";
+// Tri par titre : pas de titres A, B, C dans la liste ; la lettre est seulement notée sur la 1re fiche
+// de chaque lettre (data-etape) pour la bulle de la barre de défilement rapide.
+function avecEtapes(elements, dessiner, page = null) {
+  const tri = triDe(page);
   const etapes = elements.map(e => etapeDe(e.m, tri));
   const plusieurs = new Set(etapes).size > 1;
-  return elements.map((e, k) => (plusieurs && etapes[k] !== etapes[k - 1] ? `<div class="etape">${echapper(etapes[k])}</div>` : "") + dessiner(e)).join("");
+  const nouvelle = k => plusieurs && etapes[k] !== etapes[k - 1];
+  if (tri === "titre") return elements.map((e, k) => nouvelle(k) ? dessiner(e).replace(/^(\s*<[a-z]+)/, `$1 data-etape="${echapper(etapes[k])}"`) : dessiner(e)).join("");
+  return elements.map((e, k) => (nouvelle(k) ? `<div class="etape">${echapper(etapes[k])}</div>` : "") + dessiner(e)).join("");
 }
 // Statut d'une saison → section de page où elle va quand les saisons sont « séparées »
 const SECTION_SAISON = { fini: "fini", encours: "encours", avoir: "avoir", arrete: "abandon" };
@@ -944,7 +958,7 @@ function pageHTML(i) {
   const titre = (s, k) => s.cle === "prio" ? `<div class="sec sec-prio">${ic("epingle", "s")}${echapper(s.titre)}<span>${s.liste.length}/${PRIO_MAX}</span></div>`
     : s.titre && (sections.length > 1 || i !== 0) && !(i === 2 && k === 0) ? `<div class="sec">${echapper(s.titre)}</div>` : "";
   // Section « En priorité » : ni piles de sagas ni titres d'étapes (5 fiches au plus)
-  const corps = (s, dessiner) => s.cle === "prio" ? s.liste.map(m => dessiner({ m })).join("") : avecEtapes(elementsDe(s.liste, s.cle, i), dessiner);
+  const corps = (s, dessiner) => s.cle === "prio" ? s.liste.map(m => dessiner({ m })).join("") : avecEtapes(elementsDe(s.liste, s.cle, i), dessiner, i);
   if (vue === "mosa") {
     const cols = zoomDe("mosa");
     const carte = e => e.saga ? pileHTML(e.saga, true) : e.saison ? carteSaisonHTML(e.m, e.saison) : carteHTML(e.m, estPale(e.m), i);
@@ -1193,7 +1207,7 @@ function evenementsFrise() {
     m.passages.forEach((p, k) => {
       const d = lireDate(p);
       if (!d || d.ouvert || m.aVerifier) return;   // pas encore fini (ou pas encore vérifié) : pas dans la frise
-      evs.push({ id: m.id, titre: m.titre, type: m.type, enfance: !!d.enfance, mois: d.mois, precision: d.precision, jour: d.jour,
+      evs.push({ id: m.id, titre: m.titre, type: m.type, enfance: !!d.enfance, ado: !!d.ado, bloc: d.bloc || "", mois: d.mois, precision: d.precision, jour: d.jour,
         libelle: d.periode ? texteDate(p, true).replace(/ \d{4}$/, "") : "", debut: d.periode ? d.debut : null, note: m.note, coeur: m.coeur, fois: k + 1, vignette: vignette(m, "fv"), tri: valeurDate(p) });
     });
     // Séries suivies par saison : chaque date de saison est un événement « Série · S2 »
@@ -1201,7 +1215,7 @@ function evenementsFrise() {
       const d = lireDate(p);
       if (!d || d.ouvert) return;
       const v = vignette({ titre: m.titre, image: s.image || m.image, miniature: s.image ? "" : m.miniature }, "fv");
-      evs.push({ id: m.id, titre: `${m.titre} · S${s.n}`, type: m.type, enfance: !!d.enfance, mois: d.mois, precision: d.precision, jour: d.jour,
+      evs.push({ id: m.id, titre: `${m.titre} · S${s.n}`, type: m.type, enfance: !!d.enfance, ado: !!d.ado, bloc: d.bloc || "", mois: d.mois, precision: d.precision, jour: d.jour,
         libelle: d.periode ? texteDate(p, true).replace(/ \d{4}$/, "") : "", debut: d.periode ? d.debut : null, note: s.note, coeur: false, fois: 1, vignette: v, tri: valeurDate(p) });
     }));
   });
@@ -1247,11 +1261,9 @@ function ficheHTML(m) {
         <button class="saison-img" data-saison-menu="${x.n}" aria-label="Saison ${x.n} : image, dates…">${vignette({ titre: m.titre, image: x.image || m.image, miniature: x.image ? "" : m.miniature }, "s-vg")}<b class="s-n">S${x.n}</b></button>
         <span class="saison-mid"><span class="note">${[1, 2, 3, 4, 5].map(i => `<button class="et ${i <= x.note ? "on" : ""}" data-saison-note="${x.n}:${i}" aria-label="${i} étoile${i > 1 ? "s" : ""}">★</button>`).join("")}</span>
           <span class="saison-dates">${x.passages.map(p => echapper(texteCourt(p))).join(" · ")}</span></span>
-        <button class="saison-st st-${x.statut}" data-saison-statut="${x.n}">${NOMS_SAISON[x.statut]}${ic("bas", "s")}</button></div>
-      ${ui.perSaison === x.n && ui.per ? periodeHTML(ui.per, `s${x.n}`, "Ajouter") : ""}`).join("")}
+        <button class="saison-st st-${x.statut}" data-saison-statut="${x.n}">${NOMS_SAISON[x.statut]}${ic("bas", "s")}</button></div>`).join("")}
       <div class="saisons-bas"><button class="chip plus" data-action="saison-plus">+ Saison</button><button class="chip" data-action="saisons-tvmaze">${ic("cherche", "s")}Mettre à jour</button></div></div>` : ""}`;
   const passages = m.passages.map((p, k) => pastilleDate(p, `data-passage="${k}"`)).join("");
-  const formPassage = !ui.ajoutPassage || !ui.per ? "" : periodeHTML(ui.per, "fiche", ui.per.remplace != null ? "OK" : "Ajouter");
   return `<div class="fi-fond" style="background:${degrade(m.titre)}">${src ? `<img referrerpolicy="no-referrer" src="${echapper(src)}" alt="" onerror="this.remove()">` : ""}</div>
     <div class="fi-tete"><button class="fi-aff-btn" data-action="choisir-affiche" aria-label="Changer l'affiche">${vignette(m, "fi-aff", true)}<span class="fi-crayon">${ic("crayon")}</span></button>
       <div class="fi-tt"><h2>${echapper(m.titre)}</h2>
@@ -1275,8 +1287,7 @@ function ficheHTML(m) {
         <button class="et-q ${m.notePlusTard ? "on" : ""}" data-action="note-plustard" aria-pressed="${m.notePlusTard}" title="Je noterai plus tard" aria-label="Je noterai plus tard">?</button>
         <button class="coeur-btn b-coeur ${m.coeur ? "on" : ""}" data-action="coeur" aria-label="Coup de cœur">${ic("coeur")}</button></span></div>`}
       ${saisons}
-      ${pasEncoreVu ? "" : `<div class="bloc"><span class="k">${mots.passage}</span><span class="v passages">${passages}<button class="chip plus" data-action="ajout-passage">+ Ajouter</button></span></div>
-      ${formPassage}`}
+      ${pasEncoreVu ? "" : `<div class="bloc"><span class="k">${mots.passage}</span><span class="v passages">${passages}<button class="chip plus" data-action="ajout-passage">+ Ajouter</button></span></div>`}
       ${m.type !== "jeu" ? "" : `<div class="bloc"><span class="k">Support</span><span class="v"><select data-champ="support" aria-label="Support">
         <option value="">—</option>${supports.map(x => `<option ${x === m.support ? "selected" : ""}>${echapper(x)}</option>`).join("")}<option value="__autre">Ajouter un support…</option></select></span></div>`}
       <div class="bloc"><span class="k">Tags</span><span class="v tags">${m.tags.map(t => `<button class="chip tag" data-suppr-tag="${echapper(t)}" title="Enlever">${echapper(t)}<span class="x">×</span></button>`).join("")}
@@ -1296,7 +1307,7 @@ const ICONE_STATUT = { avoir: "savoir", encours: "sencours", fini: "ok", reserve
 //   texte : ce qui est tapé, remplace : n° du passage modifié }
 function etatPeriode(passage = "", remplace = null) {
   const e = { de: "", a: "", an: new Date().getFullYear(), clic: 0, ouvert: false, jour: false, saisons: false, texte: "", remplace };
-  if (!passage || passage === ENFANCE) return e;
+  if (!passage || estBloc(passage)) return e;
   const [x, y = ""] = passage.split("/");
   return { ...e, de: x, a: y, an: +(y || x).slice(0, 4) || e.an, ouvert: passage.endsWith("/"), jour: x.length > 7 || y.length > 7 };
 }
@@ -1319,14 +1330,14 @@ function lireSaisie(t) {
   else if ((m = /^(\d{1,2})[/.](\d{2}|\d{4})$/.exec(s))) s = `${an(m[2])}-${deuxChiffres(+m[1])}`;
   else s = s.replace(/ (?:-|–|a|au|jusqu'a) /g, " → ").replace(/([a-z.]) (\d{2})(?= →|$)/g, (_, l, y) => `${l} ${an(y)}`);
   const v = dateDuTexte(s);
-  return v && v !== ENFANCE && dateValide(v) ? v : "";
+  return v && !estBloc(v) && dateValide(v) ? v : "";
 }
 // Affichage court des dates (pastilles) : « oct. – déc. 2023 », « déc. 24 – févr. 25 », « depuis sept. 2026 »
 // (texteDate garde l'ancien format : c'est celui de l'Excel, relu à l'import)
 function texteCourt(s) {
   const d = lireDate(s);
   if (!d) return "";
-  if (d.enfance) return "Enfance";
+  if (d.bloc) return d.bloc;
   if (!d.periode) return texteBout(d, false);
   if (d.ouvert) return `depuis ${texteBout(d.de, true)}`;
   const { de, fin } = d;
@@ -1339,13 +1350,11 @@ const pastilleDate = (p, attr = "") => `<${attr ? "button" : "span"} class="chip
 // Mois couverts par un bout (une année = ses 12 mois)
 const bornes = b => { const d = lireBout(b); return !d ? null : d.precision === "annee" ? [d.an * 12, d.an * 12 + 11] : [d.mois, d.mois]; };
 function periodeHTML(e, ou, texteOK) {
-  const m = mediaPer(ou);
-  // Raccourcis : remplissent la grille (on ajuste puis on valide) ; « Enfance » ajoute tout de suite
-  const rapides = [["aujourdhui", `${MOTS[m?.type || "film"].fini} aujourd'hui`], ...(dUneTraite(m?.type) ? [] : [["commence", "Commencé aujourd'hui"]]),
-    ["sortie", e.chargeSortie ? "Recherche…" : "À sa sortie"], ["enfance", "Enfance"]];
+  // Raccourcis : « Récemment… » et « À sa sortie » ouvrent un petit pop-up ; « Enfance » / « Adolescence » ajoutent tout de suite
+  const rapides = [["recent", `${ic("calendrier", "s")}Récemment…`], ["sortie", "À sa sortie"], ["enfance", "Enfance"], ["ado", "Adolescence"]];
   return `<div class="per" id="per-${ou}">
     <input class="per-texte" data-per-texte data-ou="${ou}" value="${echapper(e.texte)}" placeholder="Taper : mars 24, 2019, été 2023…" enterkeyhint="done" aria-label="Taper une date">
-    <div class="per-rapides">${rapides.map(([k, n]) => `<button class="per-rap" data-per-rapide="${k}" data-ou="${ou}" ${k === "sortie" && e.chargeSortie ? "disabled" : ""}>${n}</button>`).join("")}</div>
+    <div class="per-rapides">${rapides.map(([k, n]) => `<button class="per-rap ${k === "recent" ? "fort" : ""}" data-per-rapide="${k}" data-ou="${ou}">${n}</button>`).join("")}</div>
     <div class="per-corps" id="per-corps-${ou}">${corpsPeriode(e, ou)}</div>
     <div class="per-bas"><span class="per-res" id="per-res-${ou}">${resPeriode(e)}</span>
       <button class="btn pri" data-per="ok" data-ou="${ou}">${texteOK}</button></div></div>`;
@@ -1365,8 +1374,6 @@ function corpsPeriode(e, ou) {
   const ans = [];
   for (let y = premier; y <= anNow; y++) ans.push(y);
   const anDans = y => lo != null && y * 12 + 11 >= lo && y * 12 <= hi;
-  const toutAn = [e.de, e.a].includes(String(e.an));
-  const sai = k => { const s = periodeSaison(k, e.an); return s.de === e.de && s.a === e.a; };
   // Jours : ceux du mois du dernier bout touché qui a un mois
   const cible = bout(e.a) != null ? "a" : bout(e.de) != null ? "de" : "";
   let jours = "";
@@ -1375,29 +1382,19 @@ function corpsPeriode(e, ou) {
     const auj = new Date(), dernier = mo === maintenant ? auj.getDate() : n;
     jours = `<div class="per-jours">${Array.from({ length: n }, (_, i) => `<button data-per-jour="${i + 1}" data-ou="${ou}" class="${j === i + 1 ? "bout" : ""}" ${i + 1 > dernier ? "disabled" : ""}>${i + 1}</button>`).join("")}</div>`;
   }
+  // (plus de boutons « Toute l'année » ni « Saisons » : « 2019 » ou « été 2023 » se tapent dans la case)
   return `<div class="per-ans" id="per-ans-${ou}">${ans.map(y => `<button data-per-an="${y}" data-ou="${ou}" class="${y === e.an ? "on" : anDans(y) ? "dans" : ""}">${y}</button>`).join("")}</div>
-    <div class="per-mois">${MOIS_COURTS.map((n, i) => {
+    <div class="per-mois ${e.ouvert ? "ouvert" : ""}">${MOIS_COURTS.map((n, i) => {
       const num = e.an * 12 + i, cls = bouts.includes(num) ? "bout" : lo != null && num >= lo && num <= hi ? "dans" : "";
       return `<button data-per-mois="${e.an}-${deuxChiffres(i + 1)}" data-ou="${ou}" class="${cls}" ${num > maintenant ? "disabled" : ""}>${n}</button>`;
     }).join("")}</div>
-    <div class="per-liens">
-      <button class="per-lien ${toutAn ? "on" : ""}" data-per="annee" data-ou="${ou}">Toute l'année</button>
-      ${cible ? `<button class="per-lien ${e.jour ? "on" : ""}" data-per="jour" data-ou="${ou}">Jour</button>` : ""}
-      <button class="per-lien ${e.saisons ? "on" : ""}" data-per="saisons" data-ou="${ou}">Saisons</button>
-      ${dUneTraite(type) ? "" : `<button class="per-lien ${e.ouvert ? "on" : ""}" data-per="ouvert" data-ou="${ou}">En cours</button>`}</div>
-    ${e.saisons ? `<div class="per-saisons">${Object.entries(SAISONS).map(([k, s]) => `<button class="per-sai ${sai(k) ? "on" : ""}" data-per-saison="${k}" data-ou="${ou}">${s.nom}${k === "hiver" ? ` ${String(e.an - 1).slice(2)}-${String(e.an).slice(2)}` : ""}</button>`).join("")}</div>` : ""}
-    ${jours}`;
+    ${cible ? `<div class="per-liens"><button class="per-lien ${e.jour ? "on" : ""}" data-per="jour" data-ou="${ou}">Jour</button></div>` : ""}
+    ${jours}
+    ${dUneTraite(type) ? "" : `<button class="per-depuis ${e.ouvert ? "on" : ""}" data-per="ouvert" data-ou="${ou}" role="switch" aria-checked="${e.ouvert}">${ic("sablier", "s")}<span>Depuis…<small>pas encore fini</small></span><i class="tog ${e.ouvert ? "on" : ""}"></i></button>`}`;
 }
-const etatPer = ou => ou === "tri" ? tri?.per : ui.per;
-const mediaPer = ou => ou === "tri" ? ficheTri() : ficheOuverte();
-// Fiche : redessine avec le formulaire ouvert, le fait apparaître en douceur et le rend visible
-function montrerFormPassage() {
-  rendreFiche();
-  if (!ui.ajoutPassage) return;
-  const f = $("per-fiche");
-  f?.scrollIntoView({ block: "nearest", behavior: animOK() ? "smooth" : "auto" });
-  animer(f, [{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: DOUX });
-}
+// Le formulaire de date vit dans le mode Trier (« tri ») ou dans le pop-up centré (« pop », voir ouvrirPopDate)
+const etatPer = ou => ou === "tri" ? tri?.per : ou === "pop" ? popDate?.e : null;
+const mediaPer = ou => ou === "tri" ? ficheTri() : ou === "pop" ? medias.get(popDate?.id) || null : null;
 // Bandeau d'années : l'année choisie au milieu
 function centrerAn(ou, doux = true) {
   const b = $(`per-ans-${ou}`), on = b?.querySelector(".on");
@@ -1409,12 +1406,12 @@ function majPeriode(ou, grilleSeule = false) {
   if (!e) return;
   const scroll = $(`per-ans-${ou}`)?.scrollLeft;
   if (grilleSeule) { if ($(`per-corps-${ou}`)) $(`per-corps-${ou}`).innerHTML = corpsPeriode(e, ou); }
-  else if ($(`per-${ou}`)) $(`per-${ou}`).outerHTML = periodeHTML(e, ou, ou === "tri" || ou[0] === "s" ? "Ajouter" : e.remplace != null ? "OK" : "Ajouter");
+  else if ($(`per-${ou}`)) $(`per-${ou}`).outerHTML = periodeHTML(e, ou, e.remplace != null ? "OK" : "Ajouter");
   majResPeriode(ou);
   const b = $(`per-ans-${ou}`);
   if (scroll != null && b) { b.dataset.c = 1; b.scrollLeft = scroll; }
 }
-// Tout bandeau d'années qui apparaît (fiche, Trier, saisons…) s'ouvre centré sur l'année choisie
+// Tout bandeau d'années qui apparaît (pop-up, Trier…) s'ouvre centré sur l'année choisie
 new MutationObserver(() => document.querySelectorAll(".per-ans:not([data-c])").forEach(b => { b.dataset.c = 1; centrerAn(b.id.slice(8), false); }))
   .observe(document.body, { childList: true, subtree: true });
 function majResPeriode(ou) {
@@ -1425,51 +1422,38 @@ function majResPeriode(ou) {
   r.innerHTML = neuf;
   animer(r.firstElementChild, [{ opacity: 0, transform: "translateY(4px) scale(.94)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: RESSORT });
 }
-// Une touche sur un mois ou « Toute l'année » : 1re = début, 2e = fin (retoucher le début = date seule)
+// Une touche sur un mois : 1re = début, 2e = fin (retoucher le début = date seule).
+// En mode « Depuis… », chaque touche choisit le mois de début.
 function toucherBout(e, b) {
-  if (!e.clic || !e.de) Object.assign(e, { de: b, a: "", clic: 1 });
+  if (e.ouvert) Object.assign(e, { de: b, a: "", clic: 0 });
+  else if (!e.clic || !e.de) Object.assign(e, { de: b, a: "", clic: 1 });
   else {
-    if (b !== e.de) { e.a = b; e.ouvert = false; if (valeurBout(e.a) < valeurBout(e.de)) [e.de, e.a] = [e.a, e.de]; }
+    if (b !== e.de) { e.a = b; if (valeurBout(e.a) < valeurBout(e.de)) [e.de, e.a] = [e.a, e.de]; }
     e.clic = 0;
   }
 }
 function clicPeriode(el, d) {
   const ou = d.ou, e = etatPer(ou);
   // (un appui dans la case à taper passe aussi par ici : ne rien redessiner)
-  if (!e || !(d.per || d.perAn || d.perMois || d.perJour || d.perSaison || d.perRapide)) return;
+  if (!e || !(d.per || d.perAn || d.perMois || d.perJour || d.perRapide)) return;
   if (d.per === "ok") { validerPeriode(ou); return; }
   if (d.perRapide === "enfance") { validerPeriode(ou, ENFANCE); return; }
+  if (d.perRapide === "ado") { validerPeriode(ou, ADO); return; }
+  if (d.perRapide === "recent") { ouvrirRecemment({ type: mediaPer(ou)?.type, mode: e.ouvert ? "debut" : "fin", ajouter: date => validerPeriode(ou, date) }); return; }
+  if (d.perRapide === "sortie") { const m = mediaPer(ou); if (m) ouvrirSortie(m, date => validerPeriode(ou, date)); return; }
   const anAvant = e.an;
   e.texte = "";
   if (d.perAn) e.an = +d.perAn;
   else if (d.perMois) toucherBout(e, d.perMois);
-  else if (d.per === "annee") toucherBout(e, String(e.an));
   else if (d.per === "jour") e.jour = !e.jour;
-  else if (d.per === "saisons") e.saisons = !e.saisons;
-  else if (d.per === "ouvert") { e.ouvert = !e.ouvert; if (e.ouvert) { e.a = ""; e.clic = 0; if (!e.de) e.de = moisActuel(); } }
+  else if (d.per === "ouvert") {
+    // « Depuis… » : la période reste ouverte (en cours) ; sans mois choisi, on part de ce mois-ci
+    e.ouvert = !e.ouvert;
+    if (e.ouvert) { e.a = ""; e.clic = 0; if (!e.de) { e.de = moisActuel(); e.an = new Date().getFullYear(); } }
+  }
   else if (d.perJour) {
     const k = e.a && e.a.length >= 7 ? "a" : "de";
     e[k] = `${e[k].slice(0, 7)}-${deuxChiffres(+d.perJour)}`;
-  }
-  else if (d.perSaison) {
-    // Hiver 2025 = déc. 2024 → févr. 2025 (année de la grille)
-    const s = periodeSaison(d.perSaison, e.an);
-    Object.assign(e, { de: s.de, a: s.a, clic: 0, ouvert: false });
-  }
-  else if (d.perRapide === "aujourdhui" || d.perRapide === "commence") {
-    Object.assign(e, { de: jourActuel(), a: "", ouvert: d.perRapide === "commence", clic: 0, an: new Date().getFullYear() });
-  }
-  else if (d.perRapide === "sortie") {
-    // Mois de sortie cherché en ligne (Wikidata / TVmaze) ; à défaut, l'année de la fiche
-    const m = mediaPer(ou);
-    if (!m) return;
-    e.chargeSortie = true;
-    dateDeSortie(m.type, m.titre, m.annee).then(v => {
-      e.chargeSortie = false;
-      if (v) Object.assign(e, { de: v, a: "", ouvert: false, clic: 0, an: +v.slice(0, 4) });
-      else afficherToast("Date de sortie introuvable");
-      if (etatPer(ou) === e) { majPeriode(ou); centrerAn(ou); }
-    });
   }
   majPeriode(ou);
   if (e.an !== anAvant && !d.perAn) centrerAn(ou);
@@ -1493,29 +1477,156 @@ function saisiePeriode(t) {
   majPeriode(ou, true);
   if (v) centrerAn(ou);
 }
-// date = valeur imposée (« Enfance ») ; sinon ce qui est saisi dans les cases
+// date = valeur imposée (Enfance, Adolescence, Récemment, À sa sortie) ; sinon ce qui est saisi dans les cases
 function validerPeriode(ou, imposee = "") {
-  const e = etatPer(ou), date = imposee || lirePeriode(e);
+  const e = etatPer(ou), date = imposee || (e ? lirePeriode(e) : "");
   if (!date) { afficherToast("Date incomplète"); return; }
   if (ou === "tri") {
     const mt = ficheTri();
     if (mt) { tri.per = etatPeriode(); majFicheTri(mt, x => { x.passages = trierPassages([...x.passages, date]); }); }
     return;
   }
-  const m = ficheOuverte();
+  const p = popDate;
+  if (!p) return;
+  fermerPopDate(false);
+  const m = medias.get(p.id);
   if (!m) return;
-  // Date d'une saison (formulaire ouvert sous la saison) : elle devient vue (ou en cours si « commencé »)
-  if (ou[0] === "s") {
-    const n = +ou.slice(1);
-    ui.per = null; ui.perSaison = null;
-    majSaison(m, n, s => { s.passages = trierPassages([...s.passages, date]); s.statut = estOuvert(date) ? "encours" : "fini"; });
-    return;
-  }
-  ui.ajoutPassage = false;
-  const final = ajouterPassage(m, date, e.remplace);
-  ui.per = null;
+  // Date d'une saison : elle devient vue (ou en cours si « Depuis… »)
+  if (p.saison != null) { majSaison(m, p.saison, s => { s.passages = trierPassages([...s.passages, date]); s.statut = estOuvert(date) ? "encours" : "fini"; }); return; }
+  const final = ajouterPassage(m, date, p.e.remplace);
+  if (adresse.fiche !== m.id) { afficherToast(`« ${m.titre} » : ${texteCourt(final)}`); return; }
   const chips = document.querySelectorAll(".passages .chip:not(.plus)");
-  animer(chips[m.passages.indexOf(final)], [{ transform: "scale(.4)", opacity: 0 }, { transform: "scale(1.12)", offset: .6 }, { transform: "none", opacity: 1 }], { duration: 380 });
+  animer(chips[medias.get(m.id).passages.indexOf(final)], [{ transform: "scale(.4)", opacity: 0 }, { transform: "scale(1.12)", offset: .6 }, { transform: "none", opacity: 1 }], { duration: 380 });
+}
+
+// --- Pop-ups centrés (dates) : carte au milieu de l'écran, fond sombre, sur téléphone comme sur PC ---
+// Fond, ✕, Échap ou touche retour du téléphone = fermer (surFermer est alors appelé).
+// local(bouton) : clics gérés par le pop-up lui-même (sinon ils passent à l'écouteur général de l'appli).
+let pops = [];
+function ouvrirPop(html, { classe = "", titre = "", surFermer = null, local = null } = {}) {
+  const v = document.createElement("div");
+  v.className = "dm-voile centre pop-voile";
+  v.innerHTML = `<div class="dm pop ${classe}" role="dialog" aria-label="${echapper(titre)}">${html}</div>`;
+  document.body.appendChild(v);
+  const p = { v, surFermer };
+  p.jeton = GardeFiche.ouvrir(() => { fermerPop(p); return true; });
+  v.addEventListener("click", e => {
+    if (e.target === v || e.target.closest("[data-pop-fermer]")) { e.stopPropagation(); fermerPop(p); return; }
+    if (local) { e.stopPropagation(); const b = e.target.closest("button"); if (b && !b.disabled) local(b, p); }
+  });
+  v.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); fermerPop(p); } });
+  pops.push(p);
+  // (le focus va dans la carte, sans ouvrir le clavier du téléphone : Échap et Tab restent dans le pop-up)
+  const carte = v.firstElementChild;
+  carte.tabIndex = -1;
+  carte.focus({ preventScroll: true });
+  animer(carte, [{ opacity: 0, transform: "scale(.95)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: DOUX });
+  return p;
+}
+// appel = false : fermé par l'appli (choix fait), surFermer n'est pas appelé
+function fermerPop(p, appel = true) {
+  if (!p || !pops.includes(p)) return;
+  pops = pops.filter(x => x !== p);
+  GardeFiche.fermer(p.jeton);
+  p.v.remove();
+  if (appel) p.surFermer?.();
+}
+// Pop-up à boutons : renvoie le data-choix du bouton touché, ou null (fermé / annulé)
+function choisirPop(html, opts = {}) {
+  return new Promise(resolve => {
+    ouvrirPop(html, { ...opts, surFermer: () => resolve(null), local: (b, p) => { if (b.dataset.choix !== undefined) { fermerPop(p, false); resolve(b.dataset.choix); } } });
+  });
+}
+const tetePop = titre => `<div class="pop-tete"><h3>${echapper(titre)}</h3><button class="btn-icone" data-pop-fermer aria-label="Fermer">${ic("x")}</button></div>`;
+
+// --- Ajouter / modifier une date (fiche, saison, ou après un changement de statut) : pop-up centré ---
+let popDate = null;   // { id, saison, e (état de la grille), pop, siAnnule }
+function ouvrirPopDate(m, { passage = "", remplace = null, saison = null, statut = null, siAnnule = null } = {}) {
+  if (popDate) fermerPopDate(false);
+  const e = etatPeriode(passage, remplace);
+  if (statut === "encours" && !dUneTraite(m.type)) e.ouvert = true;
+  const titre = remplace != null ? "Modifier la date" : saison != null ? `Saison ${saison} : ajouter une date` : statut === "encours" ? "Commencé quand ?" : "Ajouter une date";
+  popDate = { id: m.id, saison, e, siAnnule };
+  popDate.pop = ouvrirPop(tetePop(titre) + periodeHTML(e, "pop", remplace != null ? "OK" : "Ajouter"), {
+    classe: "pop-date", titre, surFermer: () => { const p = popDate; popDate = null; p?.siAnnule?.(); }
+  });
+}
+function fermerPopDate(annule) {
+  const p = popDate;
+  if (!p) return;
+  popDate = null;
+  fermerPop(p.pop, false);
+  if (annule) p.siAnnule?.();
+}
+
+// --- « Récemment… » : les 2 dernières semaines (semaine d'avant + celle-ci, du lundi au dimanche) ---
+// mode "fin" (Fini le…) ou "debut" (Commencé le… : la date devient « depuis … ») ; films : seulement « Vu le… »
+// ajouter(date) : ce qu'on fait du jour touché ; plusTot : bouton « Plus tôt… » (sinon il n'apparaît pas)
+function ouvrirRecemment({ type, mode = "fin", ajouter, plusTot = null, siAnnule = null }) {
+  const debutOK = !dUneTraite(type);
+  if (!debutOK) mode = "fin";
+  const auj = new Date(); auj.setHours(12, 0, 0, 0);
+  const lundi = new Date(auj); lundi.setDate(auj.getDate() - (auj.getDay() + 6) % 7 - 7);
+  const jours = Array.from({ length: 14 }, (_, i) => { const d = new Date(lundi); d.setDate(lundi.getDate() + i); return d; });
+  const cle = d => `${d.getFullYear()}-${deuxChiffres(d.getMonth() + 1)}-${deuxChiffres(d.getDate())}`;
+  const hier = new Date(auj); hier.setDate(auj.getDate() - 1);
+  const petit = (d, i) => cle(d) === cle(auj) ? "auj." : cle(d) === cle(hier) ? "hier" : (i === 0 || d.getDate() === 1) ? MOIS_COURTS[d.getMonth()] : "";
+  const fini = MOTS[type || "film"].fini;
+  const html = `${tetePop("Récemment")}
+    ${debutOK ? `<div class="seg rec-mode"><button data-rec-mode="fin" aria-pressed="${mode === "fin"}">${echapper(fini)} le…</button><button data-rec-mode="debut" aria-pressed="${mode === "debut"}">Commencé le…</button></div>` : ""}
+    <div class="rec-grille">${["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."].map(j => `<span>${j}</span>`).join("")}
+      ${jours.map((d, i) => `<button data-rec-jour="${cle(d)}" class="${cle(d) === cle(auj) ? "auj" : ""}" ${d > auj ? "disabled" : ""}>${d.getDate()}${petit(d, i) ? `<small>${petit(d, i)}</small>` : ""}</button>`).join("")}</div>
+    <p class="rec-aide">Touche le jour : il est ajouté tout de suite.</p>
+    <div class="dm-btns">${plusTot ? `<button class="btn" data-rec="plus-tot">Plus tôt…</button>` : ""}<span class="sp"></span><button class="btn" data-pop-fermer>Annuler</button></div>`;
+  ouvrirPop(html, {
+    classe: "pop-rec " + (mode === "debut" ? "debut" : ""), titre: "Récemment", surFermer: siAnnule,
+    local: (b, p) => {
+      if (b.dataset.recMode) {
+        mode = b.dataset.recMode;
+        p.v.querySelectorAll("[data-rec-mode]").forEach(x => x.setAttribute("aria-pressed", x === b));
+        p.v.firstElementChild.classList.toggle("debut", mode === "debut");
+        vibrer("pas");
+      } else if (b.dataset.recJour) {
+        fermerPop(p, false);
+        ajouter(mode === "debut" ? `${b.dataset.recJour}/` : b.dataset.recJour);
+        vibrer(6);
+      } else if (b.dataset.rec === "plus-tot") { fermerPop(p, false); plusTot(mode); }
+    }
+  });
+}
+
+// --- « À sa sortie » : la date trouvée en ligne, à vérifier / corriger avant de l'ajouter ---
+function ouvrirSortie(m, ajouter) {
+  const html = `${tetePop("Date de sortie")}
+    <p class="sor-info" id="sor-info">Recherche…</p>
+    <input class="dm-champ sor-champ" id="sor-champ" type="text" placeholder="ex. 28 février 2024, mars 2024…" autocomplete="off" enterkeyhint="done" aria-label="Date de sortie">
+    <p class="sor-lu" id="sor-lu"></p>
+    <button class="btn sor-google" data-sor="google">${ic("cherche", "s")}Vérifier sur Google</button>
+    <div class="dm-btns"><button class="btn" data-pop-fermer>Annuler</button><button class="btn pri" data-sor="ok">Ajouter</button></div>`;
+  const p = ouvrirPop(html, {
+    classe: "pop-sortie", titre: "Date de sortie",
+    local: b => {
+      if (b.dataset.sor === "google") ouvrirDansNavigateur("https://www.google.com/search?q=" + encodeURIComponent(`${m.titre} ${m.annee || ""} date de sortie France`.replace(/\s+/g, " ")));
+      else if (b.dataset.sor === "ok") valider();
+    }
+  });
+  const champ = p.v.querySelector("#sor-champ"), lu = p.v.querySelector("#sor-lu");
+  const lire = () => lireSaisie(champ.value);
+  const majLu = () => { const v = lire(); lu.textContent = champ.value.trim() ? (v ? `→ ${texteCourt(v)}` : "Date illisible") : ""; lu.classList.toggle("ko", !!champ.value.trim() && !v); };
+  const valider = () => { const v = lire(); if (!v) { afficherToast("Date illisible"); champ.focus(); return; } fermerPop(p, false); ajouter(v); };
+  champ.addEventListener("input", e => { e.stopPropagation(); majLu(); });
+  champ.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); valider(); } });
+  // Mois de sortie cherché en ligne (Wikidata / TVmaze) : en France si on le trouve, sinon la 1re sortie
+  dateDeSortie(m.type, m.titre, m.annee).then(r => {
+    if (!pops.includes(p)) return;
+    const info = p.v.querySelector("#sor-info");
+    if (r?.date) {
+      champ.value = texteBout(lireBout(r.date), false);
+      info.textContent = r.france ? "Trouvée : sortie en France. Corrige-la si besoin." : r.source === "annee" ? "Seule l'année est connue : précise-la si besoin." : "Trouvée : 1re sortie (pas la date française). Corrige-la si besoin.";
+    } else info.textContent = "Introuvable : tape-la (Google peut aider).";
+    majLu();
+    champ.focus();
+  });
 }
 
 // --- « Voir aussi » : titres proches + même réalisateur / studio / auteur / chaîne ---
@@ -1784,22 +1895,29 @@ function boutonsStatut(type, titre, attribut, annee) {
   return `<span class="st4 ${m ? "fait" : ""}">${STATUTS_AJOUT.filter(([s]) => statutsDe(type).includes(s)).map(([s, i]) =>
     `<button ${attribut} data-statut="${s}" class="${m?.statut === s ? "on" : ""}" style="--c:var(--st-${s})" title="${nomStatut(s, type)}" aria-label="${nomStatut(s, type)}">${ic(i)}</button>`).join("")}</span>`;
 }
-function ajouterAvecStatut(infos, type, statut, bouton) {
+async function ajouterAvecStatut(infos, type, statut, bouton) {
+  if (dejaLa(type, infos.titre, infos.annee)?.statut === statut) return;
+  // En cours / Vu : « Ajouter une date ? » d'abord (Annuler = la fiche n'est pas ajoutée / ne change pas)
+  const sel = bouton && bouton.closest("[data-ligne]")?.dataset.ligne;
+  const choix = await choixDateStatut(infos.titre, type, statut);
+  if (!choix) return;
   const m = dejaLa(type, infos.titre, infos.annee);
+  let fiche;
   if (m) {
     if (m.statut === statut) return;
     const avant = structuredClone(m);   // Annuler remet aussi les dates touchées par le statut (audit B13)
     m.statut = statut;
-    periodeSelonStatut(m, statut);
+    if (choix === "non") periodeSelonStatut(m, statut);
     ecrireMedia(m);
     afficherToast(`« ${m.titre} » : ${nomStatut(statut, type)}`, () => { ecrireMedia(structuredClone(avant)); apresAjout(); });
+    fiche = m;
   } else {
-    const f = creerFiche(infos, type, statut);
-    afficherToast(`« ${f.titre} » ajouté`, () => { effacerMedias([f.id]); apresAjout(); });
+    fiche = creerFiche(infos, type, statut);
+    afficherToast(`« ${fiche.titre} » ajouté`, () => { effacerMedias([fiche.id]); apresAjout(); });
   }
   apresAjout();
+  apresChoixDate(fiche, statut, choix);
   // L'icône choisie « saute » un peu
-  const sel = bouton && bouton.closest("[data-ligne]")?.dataset.ligne;
   if (sel) animer(document.querySelector(`[data-ligne="${sel}"] .st4 button.on`), [{ transform: "scale(.6)" }, { transform: "scale(1.25)", offset: .55 }, { transform: "none" }], { duration: 380 });
 }
 // Après un ajout : listes, fenêtre Ajouter et « Voir aussi » se mettent à jour
@@ -2282,7 +2400,7 @@ function menuSaga(el, s) {
 // (note, date pour la frise, affiche, tags). La carte ne passe qu'avec le bouton « Suivant »
 // (« Précédent » pour revenir) : rien ne bouge tout seul.
 const CHAMPS_TRI = {
-  note:    { nom: "Note",         applique: m => ["fini", "abandon", "encours"].includes(m.statut), manque: m => !m.note && !m.notePlusTard },
+  note:    { nom: "Note",         applique: m => ["fini", "abandon"].includes(m.statut), manque: m => !m.note && !m.notePlusTard },
   date:    { nom: "Date (frise)", applique: m => ["fini", "abandon"].includes(m.statut), manque: m => !m.passages.length && !(suiviSaisons(m) && m.saisons.liste.some(s => s.passages.length)) },
   affiche: { nom: "Affiche",      applique: () => true, manque: m => !m.image && !m.miniature },
   tags:    { nom: "Tags",         applique: () => true, manque: m => !m.tags.length }
@@ -2308,6 +2426,7 @@ function majTri() {
   if (!tri || !$("tri-corps")) return;
   if (tri.mode === "decouvrir") { majDecouvrir(); return; }
   if (tri.mode === "verifier") { majVerifier(); return; }
+  if (tri.mode === "enfance") { majEnfance(); return; }
   if (tri.etape === "choix") {
     const n = candidatsTri().length;
     $("tri-corps").innerHTML = `${ongletsTri()}<div class="sect">Quoi</div>
@@ -2316,7 +2435,7 @@ function majTri() {
       <div class="puces tri-puces">${Object.entries(CHAMPS_TRI).map(([k, c]) => `<button class="puce" data-tri-champ="${k}" aria-pressed="${tri.champs.has(k)}">${c.nom}</button>`).join("")}</div>
       <p class="tri-compte">${n ? `${n} fiche${n > 1 ? "s" : ""} à compléter` : "Rien à compléter avec ces choix"}</p>
       <button class="btn pri tri-go" data-action="tri-go" ${n ? "" : "disabled"}>Commencer</button>
-      <p class="tri-aide">Note et date : seulement pour ce qui est vu / en cours (pas pour la watchlist).</p>`;
+      <p class="tri-aide">Note et date : seulement pour ce qui est vu ou abandonné (pas pour la watchlist ni les fiches en cours).</p>`;
     return;
   }
   if (tri.etape === "fin") {
@@ -2403,7 +2522,9 @@ function avancerTri(sens, complete = false) {
 // ni rejetés. Glisser à droite = Vu, à gauche = Pas intéressé ; boutons À voir / Réserve ; « Voir aussi ».
 // Les « pas intéressé » vont dans donnees.rejetes : cachés partout dans l'appli, gardés pour l'Excel.
 let dec = null;   // { file: [{ titre, annee, cat }], i, infos: Map(clé -> résultat en ligne | null), vaOuvert, va, vaOnglet, faits }
-const ongletsTri = () => `<div class="seg tri-modes">${[["completer", "Compléter"], ["decouvrir", "Découvrir"], ["verifier", "Vérifier"]].map(([k, n]) =>
+// (4e onglet provisoire « Enfance ? » : seulement tant qu'il reste des fiches datées Enfance à trier)
+const ongletsTri = () => `<div class="seg tri-modes">${[["completer", "Compléter"], ["decouvrir", "Découvrir"], ["verifier", "Vérifier"],
+  ...(tri.mode === "enfance" || enfanceATrier().length ? [["enfance", "Enfance ?"]] : [])].map(([k, n]) =>
   `<button data-tri-mode="${k}" aria-pressed="${(tri.mode || "completer") === k}">${n}</button>`).join("")}</div>`;
 const cleFilm = f => `${f.titre}|${f.annee}`;
 const catsDec = () => new Set(Array.isArray(reglages.decCats) && reglages.decCats.length ? reglages.decCats : ["disney"]);
@@ -2641,8 +2762,8 @@ function finGlisseDec(annule) {
   const { dx, c } = glisseDec;
   glisseDec = null;
   if (Math.abs(dx) >= 6) { bloquerClic = true; setTimeout(() => { bloquerClic = false; }, 60); }
-  if (!annule && dx > 90) tri?.mode === "verifier" ? actionVer(true) : actionDec("fini");
-  else if (!annule && dx < -90) tri?.mode === "verifier" ? actionVer(false) : actionDec("rejet");
+  if (!annule && dx > 90) tri?.mode === "verifier" ? actionVer(true) : tri?.mode === "enfance" ? actionEnf(true) : actionDec("fini");
+  else if (!annule && dx < -90) tri?.mode === "verifier" ? actionVer(false) : tri?.mode === "enfance" ? actionEnf(false) : actionDec("rejet");
   else {
     c.style.transition = `transform .3s ${DOUX}`; c.style.transform = "none";
     c.style.setProperty("--vu", 0); c.style.setProperty("--non", 0);
@@ -2651,6 +2772,61 @@ function finGlisseDec(annule) {
 }
 document.addEventListener("pointerup", () => finGlisseDec(false));
 document.addEventListener("pointercancel", () => finGlisseDec(true));
+
+// ---------- Mode « Enfance ? » (Trier mes fiches, provisoire) ----------
+// Les fiches datées « Enfance » défilent une par une : glisser à gauche = garder Enfance (la fiche ne revient
+// plus : enfanceOK), à droite = « Adolescence » à la place. L'onglet disparaît quand il n'y a plus rien à trier.
+let enf = null;   // { ids, i, hist: [{ i, copie }], faits }
+const enfanceATrier = () => [...medias.values()].filter(m => !m.aVerifier && !m.enfanceOK && m.passages.includes(ENFANCE))
+  .sort((a, b) => TYPES.findIndex(t => t.id === a.type) - TYPES.findIndex(t => t.id === b.type) || a.titre.localeCompare(b.titre, "fr"));
+const ficheEnf = () => enf && tri?.mode === "enfance" ? medias.get(enf.ids[enf.i]) || null : null;
+function majEnfance() {
+  const c = $("tri-corps");
+  if (!enf) enf = { ids: enfanceATrier().map(m => m.id), i: 0, hist: [], faits: 0 };
+  const m = ficheEnf(), n = enf.ids.length;
+  const retour = `<button class="dec-rond petit retour" data-action="enf-retour" aria-label="Revenir au précédent" ${enf.hist.length ? "" : "disabled"}>${ic("rejouer", "s")}<small>Retour</small></button>`;
+  if (!m) {
+    c.innerHTML = `${ongletsTri()}<div class="tri-fin"><b>${n ? "C'est trié" : "Rien à trier"}</b>
+      <p>${n ? `${enf.faits} fiche${enf.faits > 1 ? "s" : ""} passée${enf.faits > 1 ? "s" : ""} en Adolescence.` : "Aucune fiche datée « Enfance » à revoir."}</p>
+      ${enf.hist.length ? `<p><button class="btn" data-action="enf-retour">${ic("rejouer", "s")}Revenir au dernier</button></p>` : ""}
+      <div class="deux"><button class="btn pri" data-action="fermer">Fermer</button></div></div>`;
+    return;
+  }
+  c.innerHTML = `${ongletsTri()}<div class="tri-prog"><span>Vu enfant ou ado ? · ${enf.i + 1} / ${n}</span><i><b style="width:${Math.round(enf.i / n * 100)}%"></b></i></div>
+    <div id="dec-zone"><div class="dec-carte enf-carte" id="dec-carte">
+      <span class="dec-etiq vu">Ado</span><span class="dec-etiq non">Enfance</span>
+      ${vignette(m, "dec-aff", true).replace(" loading=\"lazy\"", "")}
+      <h3>${echapper(m.titre)}</h3>
+      <span class="dec-me">${[typeDe(m.type).un, m.annee].filter(Boolean).map(echapper).join(" · ")}${m.note ? ` · ${"★".repeat(m.note)}` : ""}</span></div></div>
+    <div class="dec-ronds">${retour}
+      <button class="dec-rond non enf-garder" data-enf="enfance" aria-label="Garder Enfance">${ic("retour")}<small>Enfance</small></button>
+      <button class="dec-rond vu enf-ado" data-enf="ado" aria-label="Passer en Adolescence">${ic("droite")}<small>Ado</small></button></div>`;
+}
+function actionEnf(ado) {
+  const m = ficheEnf();
+  if (!m) return;
+  enf.hist.push({ i: enf.i, copie: structuredClone(m), ado });
+  if (ado) { m.passages = trierPassages(m.passages.map(p => p === ENFANCE ? ADO : p)); enf.faits++; }
+  else m.enfanceOK = true;
+  ecrireMedia(m);
+  rendreContenu();
+  const carte = $("dec-carte");
+  const suite = () => { enf.i++; majTri(); animer($("dec-carte"), [{ opacity: 0, transform: "scale(.92)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: DOUX }); };
+  const a = animer(carte, [{ transform: carte?.style.transform || "none", opacity: 1 }, { transform: ado ? "translateX(130%) rotate(12deg)" : "translateX(-130%) rotate(-12deg)", opacity: 0 }],
+    { duration: 260, easing: "ease-in", fill: "forwards" });
+  if (a) setTimeout(suite, 270); else suite();
+  vibrer(ado ? "vu" : "non");
+}
+function retourEnf() {
+  const h = enf?.hist.pop();
+  if (!h) return;
+  ecrireMedia(structuredClone(h.copie));
+  if (h.ado) enf.faits = Math.max(0, enf.faits - 1);
+  enf.i = h.i;
+  rendreContenu();
+  majTri();
+  vibrer("pas");
+}
 
 // ---------- Mode « Vérifier » (Trier mes fiches › Vérifier) ----------
 // Je colle une liste (une ligne par titre, préparée avec Claude) : chaque ligne devient une fiche
@@ -3037,8 +3213,10 @@ function reveillerDefil() {
 function etapeEnHaut(p) {
   const haut = p.getBoundingClientRect().top + 8;
   let etape = "";
-  for (const e of p.querySelectorAll(".etape")) { if (e.getBoundingClientRect().top <= haut) etape = e.textContent; else break; }
-  return etape || p.querySelector(".etape")?.textContent || "";
+  const nom = e => e.dataset.etape ?? e.textContent;
+  for (const e of p.querySelectorAll(".etape, [data-etape]")) { if (e.getBoundingClientRect().top <= haut) etape = nom(e); else break; }
+  const premiere = p.querySelector(".etape, [data-etape]");
+  return etape || (premiere ? nom(premiere) : "");
 }
 document.addEventListener("scroll", e => {
   if (e.target === pageAffichee()) { majDefil(); reveillerDefil(); }
@@ -3155,12 +3333,17 @@ function majFiche(m, modif) {
   rendreFiche();
   rendreContenu();
 }
-function changerStatut(m, s) {
-  const avant = m.statut;
-  if (s === avant) return;
+async function changerStatut(m, s) {
+  if (s === m.statut) return;
+  // En cours / Vu : d'abord « Ajouter une date ? » (Annuler = rien ne change)
+  const choix = await choixDateStatut(m.titre, m.type, s);
+  if (!choix) { rendreContenu(); return; }
+  m = medias.get(m.id);
+  if (!m) return;
   majFiche(m, x => {
     x.statut = s;
-    periodeSelonStatut(x, s);
+    // (une date choisie juste après fermera elle-même la période en cours : voir ajouterPassage)
+    if (choix === "non") periodeSelonStatut(x, s);
     // Série suivie par saison : les saisons suivent le nouveau statut de toute la série
     if (suiviSaisons(x)) {
       const l = x.saisons.liste;
@@ -3171,10 +3354,30 @@ function changerStatut(m, s) {
       if (s !== "reserve") x.statut = statutSerie(x);
     }
   });
-  // Passé en « Fini » sans période en cours : proposer d'ajouter le mois actuel
-  if (s === "fini" && !m.passages.some(p => p.split("/").pop().startsWith(moisActuel()))) {
-    afficherToast(`${nomStatut(s, m.type)} : ajouter ${NOMS_MOIS[new Date().getMonth()]} ?`, () => ajouterPassage(m, moisActuel()), "Ajouter");
-  }
+  apresChoixDate(m, s, choix);
+}
+// « Ajouter une date ? » quand une fiche passe (ou arrive) en En cours / Vu.
+// → "recent" | "autre" | "non" (sans date) | null (Annuler). Autres statuts : "non" sans rien demander.
+function choixDateStatut(titre, type, statut) {
+  if (statut !== "fini" && statut !== "encours") return Promise.resolve("non");
+  return choisirPop(`${tetePop("Ajouter une date ?")}
+    <p>« ${echapper(titre)} » passe en <b style="color:var(--st-${statut})">${echapper(nomStatut(statut, type))}</b>.</p>
+    <div class="pop-choix">
+      <button class="btn pri" data-choix="recent">${ic("calendrier", "s")}Récemment…</button>
+      <button class="btn doux" data-choix="autre">Autre date…</button>
+      <button class="btn" data-choix="non">Non, sans date</button>
+      <button class="btn lien rouge-txt" data-pop-fermer>Annuler</button></div>`, { classe: "pop-question", titre: "Ajouter une date ?" });
+}
+// Après le choix : « Récemment… » ou la grille des dates. Les fermer sans choisir = sans date
+// (une période en cours est alors fermée comme avant, au mois actuel).
+function apresChoixDate(m, statut, choix) {
+  if (choix !== "recent" && choix !== "autre") return;
+  const id = m.id;
+  const siAnnule = () => { const x = medias.get(id); if (x && x.statut === statut) majFiche(x, y => periodeSelonStatut(y, statut)); };
+  const grille = () => { const x = medias.get(id); if (x) ouvrirPopDate(x, { statut, siAnnule }); };
+  if (choix === "autre") { grille(); return; }
+  ouvrirRecemment({ type: m.type, mode: statut === "encours" ? "debut" : "fin", siAnnule, plusTot: grille,
+    ajouter: date => { const x = medias.get(id); if (x) { const d = ajouterPassage(x, date); afficherToast(`« ${x.titre} » : ${texteCourt(d)}`); } } });
 }
 // Ajoute un passage (ou remplace celui n° « remplace »). S'il y a une période en cours et qu'on ajoute
 // une date seule après son début, elle la ferme : « depuis mars » + « nov. » → « mars → nov. ».
@@ -3385,10 +3588,8 @@ document.addEventListener("click", e => {
       return;
     case "saisons-tvmaze": if (m) chargerSaisons(m); return;
     case "ajout-passage":
-      // Retoucher « + Ajouter » pendant une modification repart sur un ajout ; sinon ouvre / ferme
-      if (ui.ajoutPassage && ui.per?.remplace == null) { ui.ajoutPassage = false; ui.per = null; }
-      else { ui.ajoutPassage = true; ui.perSaison = null; ui.per = etatPeriode(); }
-      montrerFormPassage();
+      // Pop-up centré (la fiche ne se déroule plus)
+      if (m) ouvrirPopDate(m);
       return;
     // --- Ajouter ---
     case "choisir-image": $("mo-fichier").click(); return;
@@ -3441,7 +3642,10 @@ document.addEventListener("click", e => {
     if (d.triType) { tri.types = new Set([d.triType]); majTri(); vibrer(); return; }
     if (d.triChamp) { if (tri.champs.has(d.triChamp)) { if (tri.champs.size > 1) tri.champs.delete(d.triChamp); } else tri.champs.add(d.triChamp); majTri(); return; }
     // Onglets Compléter / Découvrir, et mode Découvrir
-    if (d.triMode) { tri.mode = d.triMode; tri.etape = "choix"; majTri(); return; }
+    if (d.triMode) { tri.mode = d.triMode; tri.etape = "choix"; if (d.triMode === "enfance") enf = null; majTri(); return; }
+    // Mode Enfance ?
+    if (d.enf) { actionEnf(d.enf === "ado"); return; }
+    if (d.action === "enf-retour") { retourEnf(); return; }
     if (d.decCat) {
       const cats = catsDec();
       if (cats.has(d.decCat)) { if (cats.size > 1) cats.delete(d.decCat); } else cats.add(d.decCat);
@@ -3503,7 +3707,7 @@ document.addEventListener("click", e => {
   if (d.passage !== undefined && m) {
     const k = +d.passage, date = m.passages[k];
     ouvrirMenu(el, [{ html: `${ic("crayon", "s")}Modifier` }, { html: `${ic("poubelle", "s")}Enlever ${echapper(texteDate(date))}`, danger: true }], i => {
-      if (i === 0) { ui.ajoutPassage = true; ui.per = etatPeriode(date, k); montrerFormPassage(); return; }
+      if (i === 0) { ouvrirPopDate(m, { passage: date, remplace: k }); return; }
       majFiche(m, x => { x.passages = x.passages.filter((_, j) => j !== k); });
       afficherToast("Date enlevée", () => majFiche(m, x => { x.passages = trierPassages([...x.passages, date]); }));
     });
@@ -3530,7 +3734,7 @@ document.addEventListener("click", e => {
     ];
     ouvrirMenu(el, choix, i => {
       const c = choix[i]?.id;
-      if (c === "date") { ui.ajoutPassage = false; ui.perSaison = n; ui.per = etatPeriode(); rendreFiche(); $(`per-s${n}`)?.scrollIntoView({ block: "nearest" }); }
+      if (c === "date") ouvrirPopDate(m, { saison: n });
       else if (c === "sans-date") majSaison(m, n, s => { s.passages = []; });
       else if (c === "image") demander(`Image de la saison ${n}`, "", { aide: "Adresse de l'image (https://…)", coller: true }).then(texte => {
         const u = lienValide(texte || ""), f = medias.get(m.id);
@@ -3755,6 +3959,8 @@ document.addEventListener("focusout", e => {
 // Clavier : Ctrl+K recherche, Échap ferme, flèches pour passer d'une fiche à l'autre (PC)
 document.addEventListener("keydown", e => {
   const t = e.target;
+  // Un pop-up de date est ouvert : Échap le ferme, le reste du clavier ne touche pas à ce qu'il y a dessous
+  if (pops.length && !t.closest?.(".pop-voile")) { if (e.key === "Escape") { e.preventDefault(); fermerPop(pops[pops.length - 1]); } return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     if (estPC()) { $("recherche-pc")?.focus(); $("recherche-pc")?.select(); } else document.querySelector('[data-action="recherche"]')?.click();
@@ -3776,8 +3982,13 @@ document.addEventListener("keydown", e => {
   }
   if (t.id === "tab-nouveau" && e.key === "Enter") {
     const titre = t.value.trim(); if (!titre) return;
-    creerFiche({ titre }, ui.type, ["avoir", "encours", "fini"][ui.page]);
-    rendreTableau(); $("tab-nouveau")?.focus();
+    const statut = ["avoir", "encours", "fini"][ui.page];
+    choixDateStatut(titre, ui.type, statut).then(choix => {
+      if (!choix) { $("tab-nouveau")?.focus(); return; }
+      const f = creerFiche({ titre }, ui.type, statut);
+      rendreTableau(); $("tab-nouveau")?.focus();
+      apresChoixDate(f, statut, choix);
+    });
     return;
   }
   if (t.dataset?.triTag !== undefined && e.key === "Enter") { e.preventDefault(); t.blur(); return; }   // (la case enregistre en perdant le focus)

@@ -14,6 +14,7 @@
 //   libelle   : texte de la période sans l'année (« oct. → déc. »), sinon ""
 //   fois      : 1 pour la 1re fois, 2 pour « revu »…
 //   vignette  : petit bout de HTML de l'affiche (fourni par app.js)
+//   bloc      : "Enfance" ou "Adolescence" (sans date précise), sinon ""
 // =========================================================
 
 export const COULEURS_TYPES = { jeu: "#8A6FD0", film: "#3B82F6", serie: "#D9466F", livre: "#22A06B", court: "#D98A2B" };
@@ -24,7 +25,7 @@ const etoiles = n => n ? `<span class="etoiles">${"★".repeat(n)}<i>${"★".rep
 
 // Petit texte de date d'un événement : « 12 mars », « mars », « oct. → déc. », « dans l'année »
 function quand(e) {
-  if (e.enfance) return "";
+  if (e.bloc) return "";
   if (e.libelle) return e.libelle;
   if (e.precision === "annee") return "dans l'année";
   if (e.precision === "jour") return `${e.jour} ${MOIS[e.mois % 12]}`;
@@ -36,7 +37,7 @@ const encore = e => e.fois > 1 ? ` · ${e.fois}e fois` : "";
 function ligne(evs) {
   let an = null, cote = 0, h = "";
   evs.forEach(e => {
-    const a = e.enfance ? "Enfance" : Math.floor(e.mois / 12);
+    const a = e.bloc || Math.floor(e.mois / 12);
     if (a !== an) { an = a; h += `<div class="fl-an"><b>${a}</b></div>`; }
     h += `<button class="fl-ev ${cote++ % 2 ? "d" : ""}" data-fiche="${e.id}" style="--tc:${COULEURS_TYPES[e.type]}">
       <span class="fl-txt"><span class="fl-quand">${echapper(quand(e))}${encore(e)}</span>
@@ -48,19 +49,25 @@ function ligne(evs) {
 // ---------- 2. Frise horizontale ----------
 function horizontale(evs, larg) {
   const maintenant = new Date(), moisNow = maintenant.getFullYear() * 12 + maintenant.getMonth();
-  // « Enfance » (sans date) : une colonne à part, tout à gauche, avant le premier vrai mois
-  const datees = evs.filter(e => !e.enfance), enfance = evs.length > datees.length;
+  // Blocs sans date : « Enfance » a sa colonne à part, tout à gauche ; « Adolescence » aussi,
+  // sauf s'il y a des dates d'avant 2010 : il prend alors la place de décembre 2009
+  const datees = evs.filter(e => !e.bloc);
   const tous = datees.flatMap(e => [e.mois, e.debut ?? e.mois]);
-  const debut = Math.min(...tous, moisNow) - (enfance ? 3 : 1), fin = Math.max(...tous, moisNow) + 1;
-  const colEnfance = debut + 1;
-  evs = evs.map(e => e.enfance ? { ...e, mois: colEnfance, debut: null } : e);
+  const moisAdo = evs.find(e => e.ado)?.mois;
+  const adoDansGrille = moisAdo != null && tous.some(m => m < moisAdo + 1);
+  const aGauche = [...(evs.some(e => e.enfance) ? ["Enfance"] : []), ...(moisAdo != null && !adoDansGrille ? ["Adolescence"] : [])];
+  const premier = Math.min(...tous, moisNow, ...(adoDansGrille ? [moisAdo] : []));
+  const debut = premier - 1 - aGauche.length * 2, fin = Math.max(...tous, moisNow) + 1;
+  const colBloc = nom => debut + 1 + aGauche.indexOf(nom) * 2;
+  evs = evs.map(e => e.bloc && aGauche.includes(e.bloc) ? { ...e, mois: colBloc(e.bloc), debut: null } : e);
   const W = larg;                                          // largeur d'un mois en pixels
   const X = m => (m - debut) * W + W / 2;
   let axe = "", grille = "";
   for (let m = debut; m <= fin; m++) {
     const janvier = m % 12 === 0;
-    if (enfance && m < colEnfance + 2) { if (m === colEnfance) axe += `<span class="fh-m an" style="left:${X(m)}px">Enfance</span>`; continue; }
-    axe += `<span class="fh-m ${janvier ? "an" : ""}" style="left:${X(m)}px">${janvier ? Math.floor(m / 12) : MOIS[m % 12]}</span>`;
+    if (aGauche.length && m < premier) { const b = aGauche.find(n => colBloc(n) === m); if (b) axe += `<span class="fh-m an" style="left:${X(m)}px">${b}</span>`; continue; }
+    const nom = adoDansGrille && m === moisAdo ? "Ado" : janvier ? Math.floor(m / 12) : MOIS[m % 12];
+    axe += `<span class="fh-m ${janvier || nom === "Ado" ? "an" : ""}" style="left:${X(m)}px">${nom}</span>`;
     grille += `<i class="fh-g ${janvier ? "an" : ""}" style="left:${(m - debut) * W}px"></i>`;
   }
   // Dans chaque piste, les titres d'un même mois s'empilent les uns sous les autres
@@ -96,10 +103,10 @@ function mur(evs) {
   // Groupes : un par mois de fin (ou « dans l'année » quand la date est floue)
   const groupes = [];
   evs.forEach(e => {
-    const a = e.enfance ? "Enfance" : Math.floor(e.mois / 12);
-    const cle = e.enfance ? "enfance" : e.precision === "annee" ? `${a}-annee` : `${e.mois}`;
+    const a = e.bloc || Math.floor(e.mois / 12);
+    const cle = e.bloc ? e.bloc : e.precision === "annee" ? `${a}-annee` : `${e.mois}`;
     let g = groupes.find(x => x.cle === cle);
-    if (!g) groupes.push(g = { cle, an: a, nom: e.enfance ? "" : e.precision === "annee" ? "année" : MOIS[e.mois % 12], evs: [] });
+    if (!g) groupes.push(g = { cle, an: a, nom: e.bloc ? "" : e.precision === "annee" ? "année" : MOIS[e.mois % 12], evs: [] });
     g.evs.push(e);
   });
   let an = null, h = "";

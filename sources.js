@@ -387,33 +387,38 @@ const NATURES_SERIE = ["Q7725310", "Q24856", "Q1667921", "Q277759", "Q7058673", 
   "Q20937557", "Q5398426", "Q1259759", "Q117467246", "Q53764732", "Q1792379", "Q867335", "Q3248417", "Q105420"];
 
 // ---------- Date de sortie (bouton « À sa sortie ») ----------
-// Renvoie le mois de sortie "AAAA-MM" (ou l'année "AAAA" si le mois est inconnu, "" si rien).
+// Renvoie la date de sortie la plus précise connue (jour, sinon mois, sinon année), à corriger dans le pop-up.
 // Films et jeux : Wikidata (P577), en préférant la sortie en France (qualificatif P291 = France),
 // sinon la plus ancienne. Séries : 1er épisode (TVmaze). Livres : l'année seulement.
 export async function dateDeSortie(type, titre, annee, signal) {
-  const enMois = (t, precision) => {
-    const m = /^\+?(\d{4})-(\d{2})/.exec(t || "");
+  // → { date: "2024-02-28" | "2024-02" | "2024" | "", france: sortie française ?, source: "wikidata" | "tvmaze" | "annee" | "" }
+  const parAnnee = () => annee ? { date: String(annee), france: false, source: "annee" } : { date: "", france: false, source: "" };
+  const enDate = (t, precision) => {
+    const m = /^\+?(\d{4})-(\d{2})-(\d{2})/.exec(t || "");
     if (!m) return "";
+    if (precision >= 11 && m[3] !== "00") return `${m[1]}-${m[2]}-${m[3]}`;
     return precision >= 10 && m[2] !== "00" ? `${m[1]}-${m[2]}` : m[1];
   };
   try {
     if (type === "serie") {
       const s = await lireJSON(`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(titre)}`, signal);
-      return (s?.premiered || "").slice(0, 7) || (annee ? String(annee) : "");
+      const d = /^\d{4}-\d{2}-\d{2}$/.test(s?.premiered || "") ? s.premiered : "";
+      return d ? { date: d, france: false, source: "tvmaze" } : parAnnee();
     }
-    if (type === "livre") return annee ? String(annee) : "";
+    if (type === "livre") return parAnnee();
     const pages = exactDabord(duBonType(await pagesWiki(`${titre} ${annee || ""} ${MOT_CLE[type]}`, signal, 6), type), titre);
     const q = pages[0]?.pageprops?.wikibase_item;
-    if (!q) return annee ? String(annee) : "";
+    if (!q) return parAnnee();
     const e = (await entites([q], "claims", signal))[q];
     const dates = (e?.claims?.P577 || []).map(c => ({
       v: c.mainsnak?.datavalue?.value,
       france: (c.qualifiers?.P291 || []).some(x => x.datavalue?.value?.id === "Q142")
     })).filter(d => d.v?.time);
-    if (!dates.length) return annee ? String(annee) : "";
+    if (!dates.length) return parAnnee();
     const choisie = dates.find(d => d.france) || dates.sort((a, b) => a.v.time.localeCompare(b.v.time))[0];
-    return enMois(choisie.v.time, choisie.v.precision) || (annee ? String(annee) : "");
-  } catch (e) { return annee ? String(annee) : ""; }
+    const date = enDate(choisie.v.time, choisie.v.precision);
+    return date ? { date, france: choisie.france, source: "wikidata" } : parAnnee();
+  } catch (e) { return parAnnee(); }
 }
 
 // ---------- « Voir aussi » ----------
