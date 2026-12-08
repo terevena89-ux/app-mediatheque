@@ -6,7 +6,7 @@
 - **Boîtes PC (et boîtes en carton)** : le dessus de la boîte est dessiné en sombre, comme la tranche (avant : une bande vide, blanche en thème clair).
 - **Fiche d'un jeu** : la boîte à plat, dans un cadre qui prend sa forme (Switch fine, DS presque carrée, SNES couchée…), sans rognage ; si la boîte est très large, le titre passe dessous.
 - **3e image « Fiche »** (facultative, jeux) : montrée seulement en haut de la fiche à la place de la boîte (artwork, capture…). Onglet « Fiche » dans Choisir l'image ; colonne « Image fiche » dans l'Excel.
-- Choisir l'image : le 2e onglet s'appelle **Disque**, **Icône** ou **Cartouche** selon le support. **Google Images** cherche « titre support boîte / disque / cartouche / icône », ou « artwork » pour l'image Fiche.
+- Choisir l'image : le 2e onglet s'appelle **Disque**, **Icône** ou **Cartouche** selon le support. **Google Images** cherche « titre support boîte », « … disque / cartouche / icône png » (png : images détourées, sans fond), ou « artwork » pour l'image Fiche.
 - Séries : menu d'une saison › **Image : chercher sur Google** (« titre saison N affiche »).
 
 ## v0.18.1 — 2026-12-08

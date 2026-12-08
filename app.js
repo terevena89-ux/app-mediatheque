@@ -1760,11 +1760,12 @@ function appliquerImageJeu(m, cible, { image = "", miniature = "" }) {
   afficherToast(image || miniature ? `Image « ${nomCible(m, cible)} » changée` : `Image « ${nomCible(m, cible)} » enlevée`, () => poser(avant));
 }
 // Google Images : ouvre la recherche « titre (année) affiche / couverture » dans un nouvel onglet.
-// Jeux (v0.19) : « titre support boîte / disque / cartouche / icône / artwork » selon l'image choisie.
+// Jeux (v0.19) : « titre support boîte / disque png / cartouche png / icône png / artwork » selon l'image choisie
+// (png : images détourées, sans fond blanc autour de la cartouche).
 // Saison d'une série : « titre saison N affiche ».
 // Là-bas : appui long sur l'image › « Copier l'adresse de l'image », puis revenir et toucher « Coller ».
 function ouvrirGoogleImages(m, cible = "boite", saison = 0) {
-  const mot = m.type === "jeu" ? { boite: "boîte", cart: nomCart(m).toLowerCase(), fiche: "artwork" }[cible] || "boîte"
+  const mot = m.type === "jeu" ? { boite: "boîte", cart: nomCart(m).toLowerCase() + " png", fiche: "artwork" }[cible] || "boîte"
     : saison ? `saison ${saison} affiche` : { film: "affiche", serie: "affiche", livre: "couverture" }[m.type];
   const q = [m.titre, m.type === "jeu" && m.support ? m.support : m.annee, mot].filter(Boolean).join(" ");
   ouvrirDansNavigateur("https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(q));
