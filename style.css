@@ -15,6 +15,7 @@
   --police: Roboto, "Segoe UI", system-ui, sans-serif;
   --st-avoir: #3B6FC4; --st-encours: #7C5CB8; --st-fini: #3F8F55; --st-reserve: #8A8F99; --st-abandon: #BF5A44;
   --heart: #D45C78; --star: var(--ink);
+  --valide: #2E9E5B; --valide-ink: #fff;   /* « c'est complété » (mode Trier) */
   --ob: 0 1px 2px rgba(var(--oc), .10), 0 3px 8px rgba(var(--oc), .09);   /* ombre des boutons */
   --doux: cubic-bezier(.22, .9, .25, 1); --ressort: cubic-bezier(.3, 1.5, .5, 1);
   color-scheme: light;
@@ -23,6 +24,7 @@
   --bg: #171B23; --surface: #1F2430; --sunk: #272D3A; --hover: #232936; --ink: #E3E6EE; --muted: #949BAB; --faint: #6B7180; --line: #2C3240;
   --oc: 0, 0, 0;
   --st-avoir: #8DB4F0; --st-encours: #C3B0EC; --st-fini: #9CCFA9; --st-reserve: #A7ADB8; --st-abandon: #F0A58F; --heart: #EF9FB2;
+  --valide: #7BE0A6; --valide-ink: #0B2A18;   /* plus vif que l'accent Sapin, pour ne pas s'y confondre */
   --ob: 0 1px 2px rgba(0, 0, 0, .45), 0 3px 8px rgba(0, 0, 0, .3);
   color-scheme: dark;
 }
@@ -683,6 +685,37 @@ body.pc .pastille-st { height: 40px; font-size: 13.5px; }
 .tri-bas { margin-top: 12px; }
 .tri-bas .btn { height: 44px; }
 .tri-fin { text-align: center; padding: 40px 0 10px; }
+/* Trier › Compléter : blocs remplis en vert, tampon « Complète », progression en cases, grande coche de fin */
+.tri-bloc { transition: background-color .35s; border-radius: 10px; }
+.tri-bloc.ok { background: color-mix(in srgb, var(--valide) 8%, transparent); margin-left: -8px; margin-right: -8px; padding-left: 8px; padding-right: 8px; }
+.tri-bloc.ok .k { color: var(--valide); font-weight: 600; }
+.tri-coche { display: inline-flex; margin-left: 5px; vertical-align: -2px; color: var(--valide); }
+.tri-coche .ic { width: 14px; height: 14px; stroke-width: 2.6; stroke-dasharray: 24; }
+.tri-bloc.neuf .tri-coche .ic { animation: trait .4s .05s var(--doux) both; }
+.tri-carte { position: relative; transition: border-color .35s, box-shadow .35s; }
+.tri-carte.complete { border-color: var(--valide); box-shadow: 0 0 0 3px color-mix(in srgb, var(--valide) 18%, transparent), var(--ob); }
+.tri-tampon { position: absolute; right: 12px; top: 10px; z-index: 2; padding: 2px 8px; border: 2px solid var(--valide); border-radius: 6px; color: var(--valide);
+  background: color-mix(in srgb, var(--surface) 80%, transparent); font-size: 11.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; transform: rotate(-8deg); pointer-events: none; }
+.tri-tampon.neuf { animation: tampon .45s var(--doux) both; }
+.btn.valide { background: var(--valide); color: var(--valide-ink); font-weight: 600; transition: background-color .35s; }
+.btn.valide.onde { animation: onde 1.1s ease-out 1; }
+.chip.date.pop { animation: pop .42s var(--doux) both; }
+.tri-dates { gap: 6px; }
+.tri-lien { height: 30px; padding: 0 6px; color: var(--acc); font-size: 12.5px; font-weight: 500; }
+.tri-plus { width: 30px; height: 30px; border-radius: 15px; display: grid; place-items: center; background: var(--acc-soft); color: var(--acc); transition: transform .38s var(--ressort); }
+.tri-plus:active, .tri-lien:active { transform: scale(.9); transition-duration: .08s; }
+.tri-segs { flex: 1; display: flex; gap: 3px; }
+.tri-prog .tri-segs i { flex: 1; height: 5px; border-radius: 3px; background: var(--sunk); transition: background-color .4s; }
+.tri-prog .tri-segs i.ok { background: var(--valide); }
+.tri-prog .tri-segs i.saute { background: var(--faint); }
+.tri-prog .tri-segs i.ici { background: var(--acc); }
+.tri-fin-rond { width: 80px; height: 80px; border-radius: 50%; margin: 0 auto 14px; display: grid; place-items: center; color: var(--valide);
+  background: color-mix(in srgb, var(--valide) 15%, transparent); animation: pop .5s var(--doux) both; }
+.tri-fin-rond .ic { width: 38px; height: 38px; stroke-width: 2.4; stroke-dasharray: 24; animation: trait .5s .25s var(--doux) both; }
+@keyframes trait { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+@keyframes pop { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: none; opacity: 1; } }
+@keyframes tampon { 0% { transform: scale(1.8) rotate(-14deg); opacity: 0; } 70% { transform: scale(.94) rotate(-8deg); opacity: 1; } 100% { transform: rotate(-8deg); opacity: 1; } }
+@keyframes onde { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--valide) 55%, transparent); } to { box-shadow: 0 0 0 14px transparent; } }
 .tri-fin b { font-size: 20px; }
 .tri-fin p { color: var(--muted); margin: 6px 0 22px; }
 .voile.centre .fenetre.tri { max-width: 480px; }

@@ -1,5 +1,14 @@
 # Médiathèque — journal des nouveautés
 
+## v0.19.0 — 2026-12-08
+- **Trier › Compléter plus agréable** : chaque bloc rempli (Note, date, Affiche, Tags) passe au vert avec une coche qui se dessine.
+- Étoiles : rebond en cascade quand on note.
+- Date ajoutée : la grille se replie, la pastille apparaît avec un petit « pop » ; **Modifier** rouvre la grille sur cette date, **+** ajoute une autre date (Annuler referme).
+- Fiche complète : bord vert, tampon « Complète », bouton **Suivant** vert avec une coche (petite onde + vibration au moment où elle devient complète). Fiche incomplète : le bouton dit **Passer**.
+- Progression en cases (jusqu'à 40 fiches) : verte = complétée, grise = passée.
+- Fin du tri : grande coche verte animée et bilan (complétées / passées).
+- Vert « validé » plus vif en thème sombre, pour ne pas se confondre avec l'accent Sapin.
+
 ## v0.18.1 — 2026-12-08
 - Bandeau d'années : l'année est centrée dans sa pastille (elle était collée à gauche, la pastille semblait décalée).
 

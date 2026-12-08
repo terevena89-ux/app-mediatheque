@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.18.1";
+const VERSION = "v0.19.0";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 const TYPES = [
@@ -1483,7 +1483,11 @@ function validerPeriode(ou, imposee = "") {
   if (!date) { afficherToast("Date incomplète"); return; }
   if (ou === "tri") {
     const mt = ficheTri();
-    if (mt) { tri.per = etatPeriode(); majFicheTri(mt, x => { x.passages = trierPassages([...x.passages, date]); }); }
+    if (!mt) return;
+    const r = tri.per?.remplace;
+    Object.assign(tri, { per: etatPeriode(), perOuvert: false, pop: date, vuDate: date });
+    majFicheTri(mt, x => { const l = r != null ? x.passages.filter((_, i) => i !== r) : x.passages; x.passages = trierPassages([...l, date]); });
+    vibrer(6);
     return;
   }
   const p = popDate;
@@ -2439,41 +2443,71 @@ function majTri() {
     return;
   }
   if (tri.etape === "fin") {
-    $("tri-corps").innerHTML = `<div class="tri-fin"><b>C'est trié</b><p>${tri.faites} fiche${tri.faites > 1 ? "s" : ""} complétée${tri.faites > 1 ? "s" : ""}.</p>
+    const sautees = Object.values(tri.etats || {}).filter(x => x === "saute").length;
+    $("tri-corps").innerHTML = `<div class="tri-fin"><span class="tri-fin-rond">${ic("ok")}</span><b>C'est trié</b>
+      <p>${tri.faites} fiche${tri.faites > 1 ? "s" : ""} complétée${tri.faites > 1 ? "s" : ""}${sautees ? `, ${sautees} passée${sautees > 1 ? "s" : ""}` : ""}.</p>
       <div class="deux"><button class="btn" data-action="tri-encore">Recommencer</button><button class="btn pri" data-action="fermer">Fermer</button></div></div>`;
     return;
   }
   const m = ficheTri();
   if (!m) { tri.etape = "fin"; majTri(); return; }
-  const blocs = [...tri.champs].filter(c => CHAMPS_TRI[c].applique(m)).map(c => blocTri(c, m)).join("");
-  const n = tri.ids.length;
-  $("tri-corps").innerHTML = `<div class="tri-prog"><span>${tri.i + 1} / ${n}</span><i><b style="width:${Math.round(tri.i / n * 100)}%"></b></i></div>
-    <div class="tri-carte" id="tri-carte">
+  // Blocs remplis = verts (coche) ; seul ce qui vient d'être rempli est animé (rien à la 1re apparition de la carte)
+  const champs = [...tri.champs].filter(c => CHAMPS_TRI[c].applique(m));
+  const okMaintenant = new Set(champs.filter(c => !CHAMPS_TRI[c].manque(m)));
+  const complete = !aCompleter(m, tri.champs).length;
+  const avant = tri.vu?.id === m.id ? tri.vu : null;
+  const neufs = new Set(avant ? [...okMaintenant].filter(c => !avant.ok.has(c)) : []);
+  const vientDeFinir = !!avant && complete && !avant.complete;
+  tri.vu = { id: m.id, ok: okMaintenant, complete };
+  const blocs = champs.map(c => blocTri(c, m, okMaintenant.has(c), neufs.has(c))).join("");
+  tri.pop = "";   // (la pastille de date qui vient d'être ajoutée n'est animée qu'une fois)
+  const n = tri.ids.length, etats = tri.etats || {};
+  // Progression : une case par fiche (verte = complétée, grise = passée) ; au-delà de 40 fiches, une barre
+  const prog = n <= 40 ? `<span class="tri-segs">${tri.ids.map((id, k) => `<i class="${k === tri.i ? "ici" : etats[id] || ""}"></i>`).join("")}</span>`
+    : `<i><b style="width:${Math.round(tri.i / n * 100)}%"></b></i>`;
+  $("tri-corps").innerHTML = `<div class="tri-prog"><span>${tri.i + 1} / ${n}</span>${prog}</div>
+    <div class="tri-carte ${complete ? "complete" : ""}" id="tri-carte">
+      ${complete ? `<span class="tri-tampon ${vientDeFinir ? "neuf" : ""}">Complète</span>` : ""}
       <button class="tri-tete" data-action="tri-fiche" aria-label="Ouvrir la fiche">${vignette(m, "tri-aff", true)}<span class="fi-tt"><h3>${echapper(m.titre)}</h3>
         <span class="fi-me">${[typeDe(m.type).un, m.annee, m.createur].filter(Boolean).map(echapper).join(" · ")}<br>
           <i class="dot" style="background:var(--st-${m.statut})"></i> ${nomStatut(m.statut, m.type)}</span></span><span class="tri-ouvrir">${ic("droite", "s")}</span></button>
       ${blocs}</div>
-    <div class="deux tri-bas"><button class="btn" data-action="tri-precedent" ${tri.i ? "" : "disabled"}>${ic("retour", "s")}Précédent</button><button class="btn pri" data-action="tri-suivant">Suivant${ic("droite", "s")}</button></div>`;
+    <div class="deux tri-bas"><button class="btn" data-action="tri-precedent" ${tri.i ? "" : "disabled"}>${ic("retour", "s")}Précédent</button>
+      ${complete ? `<button class="btn valide ${vientDeFinir ? "onde" : ""}" data-action="tri-suivant">${ic("ok", "s")}Suivant</button>` : `<button class="btn" data-action="tri-suivant">Passer${ic("droite", "s")}</button>`}</div>`;
+  if (vientDeFinir) vibrer("vu");
   if (tri.champs.has("affiche") && !tri.affiches.has(m.id)) {
     tri.affiches.set(m.id, null);
     chercherAffiches(m.type, m.titre).then(urls => { tri.affiches.set(m.id, urls); if (ficheTri()?.id === m.id) majAffichesTri(m); })
       .catch(() => { tri.affiches.set(m.id, []); if (ficheTri()?.id === m.id) majAffichesTri(m); });
   }
 }
-function blocTri(c, m) {
-  if (c === "note") return `<div class="tri-bloc col"><span class="k">Note</span><span class="v note">${[1, 2, 3, 4, 5].map(i => `<button class="et ${i <= m.note ? "on" : ""}" data-tri-note="${i}" aria-label="${i} étoile${i > 1 ? "s" : ""}">★</button>`).join("")}
+// ok = bloc rempli (vert, avec une coche) ; neuf = il vient de l'être (la coche se dessine)
+function blocTri(c, m, ok = false, neuf = false) {
+  const etat = `${ok ? "ok" : ""} ${neuf ? "neuf" : ""}`;
+  const coche = ok ? `<span class="tri-coche">${ic("ok", "s")}</span>` : "";
+  if (c === "note") return `<div class="tri-bloc col ${etat}"><span class="k">Note${coche}</span><span class="v note">${[1, 2, 3, 4, 5].map(i => `<button class="et ${i <= m.note ? "on" : ""}" data-tri-note="${i}" aria-label="${i} étoile${i > 1 ? "s" : ""}">★</button>`).join("")}
     <button class="et-q ${m.notePlusTard ? "on" : ""}" data-action="tri-noteq" aria-pressed="${m.notePlusTard}" title="Je noterai plus tard" aria-label="Je noterai plus tard">?</button>
     <button class="coeur-btn ${m.coeur ? "on" : ""}" data-action="tri-coeur" aria-label="Coup de cœur">${ic("coeur")}</button>
     <button class="pastille-rev tri-rev ${m.revoir ? "on" : ""}" data-action="tri-revoir" aria-pressed="${m.revoir}">${ic("rejouer", "s")}${MOTS[m.type].revoir}</button></span></div>
     <div class="tri-bloc col"><span class="k">Avis<span class="tri-ok" id="tri-avis-ok" hidden>${ic("ok", "s")}Enregistré</span></span>
       <textarea class="avis tri-avis" data-tri-avis rows="2" placeholder="Mon avis…" aria-label="Mon avis">${echapper(m.avis)}</textarea></div>`;
-  if (c === "date") return `<div class="tri-bloc col"><span class="k">${MOTS[m.type].passage}</span>${m.passages.length ? `<span class="v passages">${m.passages.map(x => pastilleDate(x)).join("")}</span>` : ""}
-      ${periodeHTML(tri.per || (tri.per = etatPeriode()), "tri", "Ajouter")}</div>`;
-  if (c === "affiche") return `<div class="tri-bloc col"><span class="k">Affiche</span><div class="tri-affs" id="tri-affs">${affichesTriHTML(m)}</div>
+  if (c === "date") {
+    // Une date ajoutée referme la grille : la pastille apparaît, avec « Modifier » (la dernière date) et « + » (une autre date)
+    const ouvert = !m.passages.length || tri.perOuvert;
+    const e = tri.per || (tri.per = etatPeriode());
+    const pastilles = m.passages.map(x => pastilleDate(x).replace('class="chip date', `class="chip date ${x === tri.pop ? "pop" : ""}`)).join("");
+    const actions = !m.passages.length ? "" : ouvert
+      ? `<button class="tri-lien" data-action="tri-date-fermer">Annuler</button>`
+      : `<button class="tri-lien" data-action="tri-date-modif">Modifier</button><button class="tri-plus" data-action="tri-date-plus" aria-label="Ajouter une autre date">${ic("plus", "s")}</button>`;
+    return `<div class="tri-bloc col ${etat}"><span class="k">${MOTS[m.type].passage}${coche}</span>
+      ${m.passages.length ? `<span class="v passages tri-dates">${pastilles}${actions}</span>` : ""}
+      ${ouvert ? periodeHTML(e, "tri", e.remplace != null ? "OK" : "Ajouter") : ""}</div>`;
+  }
+  if (c === "affiche") return `<div class="tri-bloc col ${etat}"><span class="k">Affiche${coche}</span><div class="tri-affs" id="tri-affs">${affichesTriHTML(m)}</div>
     <div class="trois"><button class="btn" data-action="tri-google">${ic("cherche", "s")}Google Images</button><button class="btn" data-action="tri-coller">${ic("lien", "s")}Coller</button><button class="btn" data-action="tri-fichier">${ic("photo", "s")}Fichier</button></div>
     <div class="aff-lien" id="tri-lien" hidden><input id="tri-url" type="text" inputmode="url" placeholder="https://… (adresse de l'image)" autocomplete="off" spellcheck="false"><button class="btn pri" data-action="tri-url-ok">OK</button></div>
     <input type="file" id="tri-fichier" accept="image/*" hidden></div>`;
-  return `<div class="tri-bloc"><span class="k">Tags</span><span class="v tags">${m.tags.map(t => `<button class="chip tag" data-tri-suppr-tag="${echapper(t)}">${echapper(t)}<span class="x">×</span></button>`).join("")}
+  return `<div class="tri-bloc ${etat}"><span class="k">Tags${coche}</span><span class="v tags">${m.tags.map(t => `<button class="chip tag" data-tri-suppr-tag="${echapper(t)}">${echapper(t)}<span class="x">×</span></button>`).join("")}
     <input data-tri-tag list="liste-tags-tri" placeholder="+ tag" aria-label="Ajouter un tag"><datalist id="liste-tags-tri">${[...new Set([...medias.values()].flatMap(x => x.tags))].map(t => `<option value="${echapper(t)}">`).join("")}</datalist></span></div>`;
 }
 function affichesTriHTML(m) {
@@ -2503,10 +2537,12 @@ function majFicheTri(m, modif) {
 }
 function avancerTri(sens, complete = false) {
   if (complete) tri.faites++;
+  // (progression : la fiche quittée en avançant est verte si complétée, grise si passée)
+  if (sens > 0) { tri.etats = tri.etats || {}; tri.etats[tri.ids[tri.i]] = complete ? "ok" : "saute"; }
   const carte = $("tri-carte");
   const suite = () => {
     tri.i = Math.max(0, tri.i + sens);
-    tri.per = etatPeriode();
+    Object.assign(tri, { per: etatPeriode(), perOuvert: false, pop: "", vuDate: "" });
     if (tri.i >= tri.ids.length) tri.etape = "fin";
     majTri();
     animer($("tri-carte"), [{ opacity: 0, transform: `translateX(${sens * 40}px)` }, { opacity: 1, transform: "none" }], { duration: 260, easing: DOUX });
@@ -3673,12 +3709,22 @@ document.addEventListener("click", e => {
     if (d.action === "dec-aff-url") { const u = lienValide($("dec-url")?.value); if (u) changerAffDec(u); else afficherToast("Adresse d'image invalide"); return; }
     if (d.decVaOnglet) { dec.vaOnglet = d.decVaOnglet; majVaDec(); return; }
     if (d.statut && d.decVaRes !== undefined) { const r = dec?.va?.[dec.vaOnglet]?.[+d.decVaRes]; if (r) ajouterAvecStatut(r, "film", d.statut, el); return; }
-    if (d.action === "tri-go") { tri.ids = candidatsTri().map(x => x.id); tri.i = 0; tri.faites = 0; tri.etape = "cartes"; majTri(); return; }
+    if (d.action === "tri-go") { Object.assign(tri, { ids: candidatsTri().map(x => x.id), i: 0, faites: 0, etats: {}, per: etatPeriode(), perOuvert: false, pop: "", vuDate: "", etape: "cartes" }); majTri(); return; }
     if (d.action === "tri-encore") { tri.etape = "choix"; majTri(); return; }
     if (d.action === "tri-precedent") { if (tri.i > 0) avancerTri(-1); return; }
     if (d.action === "tri-suivant") { avancerTri(1, mt && !aCompleter(mt, tri.champs).length); return; }
     if (mt) {
-      if (d.triNote) { const n = +d.triNote === mt.note ? 0 : +d.triNote; majFicheTri(mt, x => { x.note = n; x.notePlusTard = false; }); vibrer("etoile"); return; }
+      if (d.triNote) {
+        const n = +d.triNote === mt.note ? 0 : +d.triNote;
+        majFicheTri(mt, x => { x.note = n; x.notePlusTard = false; });
+        // les étoiles allumées rebondissent l'une après l'autre
+        document.querySelectorAll("#tri-carte .note .et.on").forEach((e, i) => animer(e, [{ transform: "scale(1)" }, { transform: "scale(1.45)", offset: .45 }, { transform: "scale(1)" }], { duration: 360, delay: i * 45 }));
+        vibrer("etoile"); return;
+      }
+      // Date : rouvrir la grille pour modifier la dernière date, en ajouter une autre, ou refermer
+      if (d.action === "tri-date-modif") { const k = mt.passages.length - 1, x = mt.passages.indexOf(tri.vuDate) >= 0 ? mt.passages.indexOf(tri.vuDate) : k; Object.assign(tri, { per: etatPeriode(mt.passages[x], x), perOuvert: true }); majTri(); return; }
+      if (d.action === "tri-date-plus") { Object.assign(tri, { per: etatPeriode(), perOuvert: true }); majTri(); return; }
+      if (d.action === "tri-date-fermer") { Object.assign(tri, { per: etatPeriode(), perOuvert: false }); majTri(); return; }
       if (d.action === "tri-noteq") { majFicheTri(mt, x => { x.notePlusTard = !x.notePlusTard; if (x.notePlusTard) x.note = 0; }); vibrer("pas"); return; }
       // Toucher l'affiche ou le titre : ouvre la fiche (on revient à la même carte en la fermant)
       if (d.action === "tri-fiche") { tri.reprendre = true; aller(adresseFiche(mt.id)); return; }
