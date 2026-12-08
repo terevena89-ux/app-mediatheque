@@ -1,5 +1,16 @@
 # Médiathèque — journal des nouveautés
 
+## v0.20.0 — 2026-12-08
+- **Sagas, tout à la main** : plus de bouton « Rassembler les sagas (bêta) » ni de recherche automatique (Wikidata, titres numérotés). Les sagas déjà là restent.
+- **Réglages › Sagas** (nouvelle section) : liste par type (Livres, Films, Jeux, Courts) avec recherche ; **Nouvelle saga** ; pour chaque saga : renommer, noter, **changer la couverture**, **ordre**, **ajouter des titres** de ma collection (cases à cocher), en retirer, supprimer la saga (les titres restent, en fiches séparées).
+- **Ordre chronologique par défaut** (date de sortie). **Manuel** : glisser les titres par leur poignée ; revenir en Chronologique garde l'ordre manuel de côté.
+- **Couverture** : l'affiche d'un des titres, **Google Images + Coller**, ou un **fichier**.
+- **Toucher une saga ouvre une bulle** au lieu de dérouler la liste. Téléphone : la bulle part de l'affiche (petite pointe), titres en petites affiches avec « Film n° 2 », la note, le statut et l'année. PC : petite fenêtre centrée, liste compacte (fini le grand déroulé pleine largeur). Toucher un titre ouvre sa fiche ; « Modifier » ouvre la saga dans les Réglages.
+- **Marqueur plus visible** : cartes empilées + bandeau **« SAGA · 8 films »** en haut de l'affiche ; en liste, étiquette SAGA.
+- **Textes selon le type** : Tome n° 3 / Film n° 3 / Jeu n° 3 / Épisode n° 3, « 7 tomes », « 5 films »…
+- **Bug corrigé** : ⋯ › Saga… n'affichait que les 30 premières sagas ; maintenant toutes, avec une recherche.
+- Excel : colonne « Tome » = numéro dans la saga ; onglet Sagas avec une colonne **Ordre** (Chronologique / Manuel), reprise à l'import.
+
 ## v0.18.2 — 2026-12-08
 - **Trier › Compléter plus agréable** : chaque bloc rempli (Note, date, Affiche, Tags) passe au vert avec une coche qui se dessine.
 - Étoiles : rebond en cascade quand on note.

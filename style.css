@@ -1195,3 +1195,94 @@ body.pc .sec-prio { color: var(--acc); }
 .tableau .t-prio.on .ic { color: var(--acc); fill: var(--acc); }
 /* Appui long sur une fiche des listes : pas de menu « copier » ni de sélection du texte */
 #contenu .it, #contenu .mc { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* =========================================================
+   v0.19 : sagas (bandeau, bulle, Réglages › Sagas)
+   ========================================================= */
+/* Pile en mosaïque : cartes empilées + bandeau « SAGA · 8 films » en haut de l'affiche */
+.saga-bandeau { position: absolute; top: 0; left: 0; right: 0; z-index: 4; display: flex; justify-content: space-between; align-items: center; gap: 4px; padding: 3px 6px;
+  border-radius: var(--rp) var(--rp) 0 0; background: rgba(15, 18, 26, .8); color: #fff; font-size: 10px; font-weight: 600; line-height: 1.3; pointer-events: none; }
+.saga-bandeau b { font-weight: 800; letter-spacing: .1em; }
+.saga-bandeau span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mosa[data-cols="5"] .saga-bandeau, .mosa[data-cols="6"] .saga-bandeau { font-size: 8.5px; padding: 2px 4px; }
+.mosa[data-cols="6"] .saga-bandeau span { display: none; }
+/* Pile en liste : petite étiquette SAGA devant le nombre */
+.tag-saga { display: inline-block; margin-right: 6px; padding: 0 5px; border-radius: 4px; background: var(--ink); color: var(--surface); font-size: 9px; font-weight: 800; letter-spacing: .08em; line-height: 15px; vertical-align: 1px; }
+
+/* Bulle d'une saga — téléphone : elle part de l'affiche touchée (pointe), petites affiches sur 4 colonnes */
+.voile2.bulle { background: rgba(10, 12, 18, .2); }
+.bulle-saga { position: fixed; left: 10px; right: 10px; max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; background: var(--surface); border-radius: 14px;
+  box-shadow: 0 10px 34px rgba(var(--oc), .32), 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent); }
+.bs-queue { position: absolute; width: 16px; height: 16px; background: var(--surface); transform: rotate(45deg); border-radius: 3px; }
+.bs-queue.haut { top: -7px; }
+.bs-queue.bas { bottom: -7px; }
+.bs-tete { position: relative; display: flex; align-items: flex-start; gap: 8px; padding: 12px 8px 8px 14px; }
+.bs-tt { flex: 1; min-width: 0; }
+.bs-tt h3 { margin: 0; font-size: 16px; line-height: 1.2; }
+.bs-me { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.bs-note .etoiles { font-size: 14px; letter-spacing: 1px; }
+.bs-tete .btn-mini { flex-shrink: 0; color: var(--ink); }
+.bs-tete .btn-icone { width: 32px; height: 28px; }
+.bs-grille { overflow-y: auto; min-height: 0; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px; padding: 2px 12px 14px; }
+.bs-c { display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: left; }
+.bs-v { position: relative; display: block; }
+.bs-v .vg { width: 100%; height: auto; aspect-ratio: 2 / 3; }
+.bs-num { position: absolute; top: 3px; left: 3px; z-index: 2; max-width: calc(100% - 6px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 8.5px; font-weight: 800; padding: 1px 5px; border-radius: 7px; background: rgba(15, 18, 26, .75); color: #fff; }
+.bs-et { min-height: 11px; }
+.bs-et .etoiles { font-size: 10.5px; }
+.bs-bas { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; }
+.bs-bas .pastille-st-mini { font-size: 9px; padding: 1px 5px; }
+.bs-an { font-size: 10px; color: var(--muted); }
+/* PC : petite fenêtre centrée, liste compacte */
+.bulle-saga.pc { position: relative; left: auto; right: auto; width: min(500px, 100%); max-height: 78vh; border-radius: 10px; box-shadow: 0 24px 60px rgba(0, 0, 0, .3); }
+.bulle-saga.pc .bs-tete { align-items: center; border-bottom: 1px solid var(--line); padding: 12px; }
+.bulle-saga.pc .bs-tete > .vg { width: 34px; height: 51px; }
+.bs-liste { overflow-y: auto; min-height: 0; padding: 6px; }
+.bs-l { display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px 8px; border-radius: 6px; text-align: left; }
+.bs-l:hover { background: var(--hover); }
+.bs-n { width: 18px; flex-shrink: 0; text-align: right; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.bs-l .vg { width: 24px; height: 36px; }
+.bs-ti { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-l .bs-an { width: 34px; flex-shrink: 0; font-size: 11.5px; }
+.bs-l .pastille-st-mini { width: 64px; flex-shrink: 0; box-sizing: border-box; text-align: center; overflow: hidden; text-overflow: ellipsis; }
+.bs-l .bs-et { width: 60px; flex-shrink: 0; }
+
+/* Réglages › Sagas */
+.cherche-saga { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; margin: 10px 0; border-radius: 8px; background: var(--sunk); color: var(--muted); }
+.cherche-saga input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; font-size: 14px; color: var(--ink); outline: none; }
+.acc-t { justify-content: flex-start; color: var(--acc); font-weight: 600; }
+.acc-t span { display: inline-flex; align-items: center; gap: 6px; }
+.rouge-t { color: var(--st-abandon) !important; }
+.ranger-saga .reg > span:first-child { flex-shrink: 1; min-width: 0; text-align: left; }
+.saga-reg, .as-l { justify-content: flex-start; gap: 10px; text-align: left; }
+.saga-reg > .vg, .as-l > .vg, .sg-t > .vg { width: 30px; height: 45px; }
+.sr-t { flex: 1; min-width: 0; font-size: 14px; }
+.sg-tete { display: flex; gap: 14px; align-items: flex-start; padding: 4px 0 6px; }
+.sg-couv { position: relative; flex-shrink: 0; }
+.sg-couv .vg { width: 92px; height: 138px; box-shadow: 0 2px 8px rgba(var(--oc), .2); }
+.sg-infos { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.sg-nom { display: inline-flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 700; text-align: left; color: var(--ink); }
+.sg-nom .ic { color: var(--muted); }
+.sg-infos .note .et { font-size: 22px; }
+.sg-aide { margin: 6px 2px 10px; }
+.sg-t { justify-content: flex-start; gap: 10px; min-height: 54px; background: var(--surface); }
+.sg-t.glisse { position: relative; z-index: 2; box-shadow: 0 6px 18px rgba(var(--oc), .25); }
+.sg-poignee { display: grid; place-items: center; width: 30px; height: 44px; margin: 0 -8px 0 -6px; color: var(--faint); cursor: grab; touch-action: none; }
+.sg-n { width: 58px; flex-shrink: 0; font-size: 11px; font-weight: 700; color: var(--acc); }
+.sg-ti { flex: 1; min-width: 0; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sg-an { font-size: 11.5px; color: var(--muted); }
+.sg-t .btn-icone { width: 32px; height: 32px; color: var(--faint); }
+.sg-bouton { width: 100%; margin-top: 10px; }
+/* Ajouter des titres : cases à cocher */
+.as-case { width: 22px; height: 22px; flex-shrink: 0; display: grid; place-items: center; border-radius: 6px; border: 2px solid var(--line); color: transparent; box-sizing: border-box; }
+.as-l.on .as-case { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); }
+.as-ok { position: sticky; bottom: 0; width: 100%; height: 44px; margin-top: 12px; }
+.as-ok:disabled { opacity: .5; box-shadow: none; }
+/* Couverture : l'affiche d'un des titres */
+.cs-grille { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.cs-c { display: flex; flex-direction: column; gap: 3px; align-items: stretch; font-size: 10.5px; color: var(--muted); text-align: center; }
+.cs-c .vg { width: 100%; height: auto; aspect-ratio: 2 / 3; }
+.cs-c.on .vg { outline: 3px solid var(--acc); outline-offset: 2px; }
+.voile2.bas .fenetre.regl { max-height: 86%; }
+.cs-vide { grid-column: 1 / -1; margin: 0; }

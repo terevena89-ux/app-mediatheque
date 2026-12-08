@@ -25,13 +25,13 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 import { simplifier, echapper, titreNu } from "./outils.js";
 import { chargerExcelJS, ajouterFeuille, telechargerClasseur, lireClasseur, lireFeuille } from "./excel-style.js";
-import { chercherEnLigne, chercherAffiches, voirAussi, copierImage, reduireFichier, dateDeSortie, infosSaga, saisonsTVmaze } from "./sources.js";
+import { chercherEnLigne, chercherAffiches, voirAussi, copierImage, reduireFichier, dateDeSortie, saisonsTVmaze } from "./sources.js";
 import { dessinerFrise } from "./frise.js";
 import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.18.2";
+const VERSION = "v0.20.0";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 const TYPES = [
@@ -314,11 +314,14 @@ function normaliserDonnees(d) {
     // et pour l'onglet de l'export Excel. { type, titre, annee, cat, date }
     rejetes: (Array.isArray(d.rejetes) ? d.rejetes : []).filter(r => r && r.titre).map(r => ({
       type: TYPES.some(t => t.id === r.type) ? r.type : "film", titre: String(r.titre), annee: +r.annee || null, cat: String(r.cat || ""), date: String(r.date || "") })),
-    // Sagas (tomes d'une même série) : { id, type, nom, image (affiche choisie, sinon celle du tome 1),
-    // note (la note de la saga, indépendante des tomes), wd (identifiant Wikidata de la série) }
+    // Sagas (titres d'une même série) : { id, type, nom, note (la note de la saga, indépendante des titres),
+    // couverture : image (lien collé) ou miniature (fichier) ou couv (fiche dont l'affiche sert), sinon celle du n° 1 ;
+    // ordre : "chrono" (date de sortie) ou "manuel" (manuel = identifiants des fiches dans l'ordre) ; wd = ancien identifiant Wikidata }
     sagas: (Array.isArray(d.sagas) ? d.sagas : []).filter(s => s && s.id && s.nom).map(s => ({
       id: String(s.id), type: TYPES.some(t => t.id === s.type) ? s.type : "livre", nom: String(s.nom).slice(0, 120),
-      image: lienValide(s.image), note: Math.max(0, Math.min(5, Math.round(+s.note || 0))), wd: String(s.wd || "") })),
+      image: lienValide(s.image), miniature: typeof s.miniature === "string" && s.miniature.startsWith("data:image/") ? s.miniature : "",
+      couv: String(s.couv || ""), note: Math.max(0, Math.min(5, Math.round(+s.note || 0))), wd: String(s.wd || ""),
+      ordre: s.ordre === "manuel" ? "manuel" : "chrono", manuel: Array.isArray(s.manuel) ? s.manuel.map(String) : [] })),
     sagasRassemblees: !!d.sagasRassemblees   // le grand rassemblement des fiches existantes a déjà eu lieu
   };
 }
@@ -559,7 +562,6 @@ function demarrerDemo() {
   $("appli").hidden = false;
   router();
   rafraichir();
-  setTimeout(rassemblementInitial, 1500);   // v0.10.1 : rassembler une fois les sagas des fiches déjà là
 }
 let infoCompte = "";
 function demarrerFirebase() {
@@ -608,7 +610,6 @@ function demarrerFirebase() {
       }
       chargeDonnees = true;
       rafraichir();
-      if (!snap.metadata.fromCache && pret()) setTimeout(rassemblementInitial, 2500);
     }, erreurLecture);
     onSnapshot(collection(db, "users", uid, NOM_APPLI, "donnees", "medias"), { includeMetadataChanges: true }, snap => {
       metaMedias = snap.metadata; majSynchro();
@@ -616,7 +617,6 @@ function demarrerFirebase() {
       medias = new Map(snap.docs.map(d => [d.id, normaliser(d.id, d.data())]));
       chargeMedias = true;
       rafraichir();
-      if (metaDonnees && !metaDonnees.fromCache && pret()) setTimeout(rassemblementInitial, 2500);
     }, erreurLecture);
   });
 }
@@ -680,6 +680,7 @@ function lireAdresse() {
     if (p === "frise") r.frise = true;
     else if (p.startsWith("fiche=")) r.fiche = p.slice(6);
     else if (p.startsWith("modifier=")) { r.fenetre = "modifier"; r.id = p.slice(9); }
+    else if (p.startsWith("saga=")) { r.fenetre = "saga"; r.id = p.slice(5); }   // Réglages › Sagas › une saga
     else if (p === "affiche") r.affiche = true;   // « Choisir l'affiche », par-dessus la fiche
     else r.fenetre = p;   // ajout, reglages, theme, supports
   });
@@ -693,7 +694,8 @@ let ui = {
   page: [0, 1, 2].includes(reglages.page) ? reglages.page : 0,
   recherche: "", filtres: new Set(), friseTypes: new Set(),
   vaOnglet: "proches",
-  sagasOuvertes: new Set(), seriesOuvertes: new Set()   // piles déroulées (sagas) et séries déroulées (saisons)
+  seriesOuvertes: new Set(),   // séries déroulées (saisons)
+  sagasType: ""   // Réglages › Sagas : type affiché
 };
 let adresse = lireAdresse();
 let vaRetour = null;   // { id de la fiche de départ, onglet de Voir aussi }
@@ -1003,28 +1005,22 @@ function carteSaisonHTML(m, s) {
     <span class="mc-ti">${echapper(m.titre)}</span>${etoiles(s.note)}</button>`;
 }
 
-// --- Piles de sagas (mode groupé) : toucher la pile la déroule sur place ---
-const MOT_TOMES = { livre: "tomes", film: "films", jeu: "jeux", court: "épisodes" };
+// --- Piles de sagas (mode groupé) : cartes empilées + bandeau « SAGA · 8 films » ; toucher = la bulle ---
 function pileHTML(s, mosa) {
-  const tomes = tomesDe(s), ouverte = ui.sagasOuvertes.has(s.id), couv = { ...couvertureSaga(s, tomes), type: s.type, support: tomes.find(t => formeCartouche(t))?.support };   // jeux : cartouche du 1er tome qui a un support
-  const finis = tomes.filter(t => t.statut === "fini").length;
-  const prog = `<span class="prog">${tomes.map(t => `<i class="b-${t.statut}"></i>`).join("")}</span>`;
+  const tomes = tomesDe(s), couv = { ...couvertureSaga(s, tomes), type: s.type, support: tomes.find(t => formeCartouche(t))?.support };   // jeux : cartouche du 1er titre qui a un support
+  const nb = nbTitres(s.type, tomes.length);
   if (mosa) {
-    return `<button class="mc pile ${ouverte ? "ouverte" : ""}" data-pile="${s.id}">${jaquette(couv, "grand")}<span class="nb">${tomes.length}</span>
-      <span class="mc-ti">${echapper(s.nom)}</span>${etoiles(s.note)}</button>
-      ${ouverte ? `<div class="mosa-sous">${barreSagaHTML(s)}<div class="mosa-sous-g">${tomes.map(t => carteHTML(t, estPale(t))).join("")}</div></div>` : ""}`;
+    // (cartouches et disques de jeux : pas de bandeau sur une forme découpée, juste le nombre)
+    const marque = formeCartouche(couv) ? `<span class="nb">${tomes.length}</span>` : `<span class="saga-bandeau"><b>SAGA</b><span>${nb}</span></span>`;
+    return `<button class="mc pile" data-pile="${s.id}">${jaquette(couv, "grand")}${marque}
+      <span class="mc-ti">${echapper(s.nom)}</span>${etoiles(s.note)}</button>`;
   }
+  const finis = tomes.filter(t => t.statut === "fini").length;
   const lus = finis ? `${finis} ${MOTS[s.type].fini.toLowerCase()}${finis > 1 ? "s" : ""}` : "";
-  return `<div class="pile-bloc ${ouverte ? "ouverte" : ""}"><button class="it pile" data-pile="${s.id}"><span class="pile-vg">${jaquette(couv)}<span class="nb">${tomes.length}</span></span>
-    <span class="it-txt"><span class="it-ti">${echapper(s.nom)}</span><span class="it-me">${[tomes[0]?.createur, `${tomes.length} ${MOT_TOMES[s.type]}`, lus].filter(Boolean).map(echapper).join(" · ")}</span>${prog}</span>
-    <span class="it-rt">${etoiles(s.note)}${ic("bas", "s chev")}</span></button>
-    ${ouverte ? `<div class="sous">${barreSagaHTML(s)}${tomes.map(t => ligneHTML(t, estPale(t), { statut: true })).join("")}</div>` : ""}</div>`;
-}
-// Petite barre de la saga déroulée : sa note, son affiche, ses réglages
-function barreSagaHTML(s) {
-  return `<div class="saga-barre"><span class="note">${[1, 2, 3, 4, 5].map(i => `<button class="et ${i <= s.note ? "on" : ""}" data-saga-note="${s.id}:${i}" aria-label="Saga : ${i} étoile${i > 1 ? "s" : ""}">★</button>`).join("")}</span>
-    <span class="sp"></span><button class="btn-mini" data-saga-affiche="${s.id}">${ic("photo", "s")}Affiche</button>
-    <button class="btn-mini" data-saga-menu="${s.id}" aria-label="Réglages de la saga">${ic("dots", "s")}</button></div>`;
+  const prog = `<span class="prog">${tomes.map(t => `<i class="b-${t.statut}"></i>`).join("")}</span>`;
+  return `<button class="it pile" data-pile="${s.id}"><span class="pile-vg">${jaquette(couv)}</span>
+    <span class="it-txt"><span class="it-ti">${echapper(s.nom)}</span><span class="it-me"><b class="tag-saga">SAGA</b>${[nb, lus, tomes[0]?.createur].filter(Boolean).map(echapper).join(" · ")}</span>${prog}</span>
+    <span class="it-rt">${etoiles(s.note)}</span></button>`;
 }
 
 // ---------- Zoom des listes (pincer à deux doigts ; sur PC : Ctrl + molette) ----------
@@ -1267,7 +1263,7 @@ function ficheHTML(m) {
   return `<div class="fi-fond" style="background:${degrade(m.titre)}">${src ? `<img referrerpolicy="no-referrer" src="${echapper(src)}" alt="" onerror="this.remove()">` : ""}</div>
     <div class="fi-tete"><button class="fi-aff-btn" data-action="choisir-affiche" aria-label="Changer l'affiche">${vignette(m, "fi-aff", true)}<span class="fi-crayon">${ic("crayon")}</span></button>
       <div class="fi-tt"><h2>${echapper(m.titre)}</h2>
-        <div class="fi-me">${[m.annee, m.createur].filter(Boolean).map(echapper).join(" · ")}${sagaPar(m.saga) ? `<br><span class="fi-saga">${ic("pile", "s")}${echapper(sagaPar(m.saga).nom)}${m.tome ? ` · n° ${m.tome}` : ""}</span>` : ""}${m.genres.length ? `<br>${echapper(m.genres.join(", "))}` : ""}</div></div>
+        <div class="fi-me">${[m.annee, m.createur].filter(Boolean).map(echapper).join(" · ")}${sagaPar(m.saga) ? `<br><span class="fi-saga">${ic("pile", "s")}${echapper(sagaPar(m.saga).nom)} · ${MOT_UN[m.type]} n° ${numeroDans(sagaPar(m.saga), m)}</span>` : ""}${m.genres.length ? `<br>${echapper(m.genres.join(", "))}` : ""}</div></div>
       <div class="fi-btns"><button class="btn-icone" data-action="menu-fiche" aria-label="Plus d'actions">${ic("dots")}</button>
         ${estPC() ? `<button class="btn-icone" data-action="fermer-fiche" aria-label="Fermer">${ic("x")}</button>` : ""}</div></div>
     <div class="fi-actions">
@@ -1879,6 +1875,8 @@ function rendreFenetre(opts = {}) {
   if (f === "reglages") ouvrirReglages();
   else if (f === "theme") ouvrirTheme();
   else if (f === "supports") ouvrirSupports();
+  else if (f === "sagas") ouvrirSagas();
+  else if (f === "saga") { const s = sagaPar(adresse.id); if (s) ouvrirSaga(s); else { retour(); return; } }
   if (nouvelle) animer($("voile").querySelector(".fenetre"), [{ opacity: 0, transform: "scale(.96) translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 240, easing: DOUX });
 }
 
@@ -1989,8 +1987,6 @@ function creerFiche(infos, type, statut) {
   const m = normaliser(nouvelId(), { ...infos, type, statut, cree: Date.now() });
   periodeSelonStatut(m, statut);
   ecrireMedia(m);
-  // Fait-elle partie d'une saga ? (cherché en arrière-plan)
-  if (TYPES_SAGA.includes(m.type)) setTimeout(() => { const x = medias.get(m.id); if (x) rassemblerSagas([x]); }, 1500);
   // Copie de l'affiche en arrière-plan (la fiche est déjà enregistrée)
   if (m.image) copierImage(m.image).then(mini => {
     const actuelle = medias.get(m.id);
@@ -2073,7 +2069,9 @@ function ouvrirReglages() {
     <div class="fhd"><h2>Réglages</h2><button class="btn-icone" data-action="fermer" aria-label="Fermer">${ic("x")}</button></div>
     <div class="sect">À trier</div>
     <div class="groupe"><button class="reg" data-aller="trier"><span>Trier mes fiches<small class="petit-gris">compléter, découvrir, vérifier une liste</small></span><span class="val">${aVerifierListe().length ? `${aVerifierListe().length} à vérifier` : "bêta"}${ic("droite")}</span></button>
-      <button class="reg" data-action="sagas-rassembler"><span>Rassembler les sagas<small class="petit-gris">tomes, films et jeux d'une même série</small></span><span class="val">bêta${ic("pile", "s")}</span></button></div>
+</div>
+    <div class="sect">Sagas</div>
+    <div class="groupe"><button class="reg" data-aller="sagas"><span>Mes sagas<small class="petit-gris">créer, remplir, ordre, couverture</small></span><span class="val">${donnees.sagas.length}${ic("droite")}</span></button></div>
     <div class="sect">Compte</div>
     <div class="groupe">
       <div class="reg"><span class="resume">${echapper(infoCompte)}</span><span class="synchro"></span></div>
@@ -2234,24 +2232,44 @@ document.addEventListener("dblclick", e => {
   appliquerTailles();
 });
 
-// ---------- Sagas (tomes d'une même série : livres, films, jeux, anthologies) ----------
-// Une saga est rangée dans donnees.sagas ; chaque tome garde sa fiche (champs saga + tome).
-// En mode « groupé » (bouton pile), les tomes s'affichent en une seule pile ; la pile apparaît
-// dans chaque page où la saga a des tomes. Saga d'un seul titre = fiche normale.
+// ---------- Sagas (titres d'une même série : livres, films, jeux, anthologies) ----------
+// Une saga est rangée dans donnees.sagas ; chaque titre garde sa fiche (champ saga).
+// v0.19 : tout se fait à la main (Réglages › Sagas, ou ⋯ › Saga… d'une fiche), plus de recherche automatique.
+// Ordre : chronologique (date de sortie) ; « Manuel » = s.manuel, identifiants des fiches dans l'ordre choisi.
+// En mode « groupé » (bouton pile), les titres s'affichent en une seule pile ; la toucher ouvre sa bulle.
+// Saga d'un seul titre = fiche normale (pas de pile).
 const TYPES_SAGA = ["livre", "film", "jeu", "court"];
+// Mots selon le type : « Tome n° 3 », « 7 tomes », « 5 films »…
+const MOT_UN = { livre: "Tome", film: "Film", jeu: "Jeu", court: "Épisode" };
+const MOT_TOMES = { livre: "tomes", film: "films", jeu: "jeux", court: "épisodes" };
+const nbTitres = (type, n) => n ? `${n} ${n > 1 ? MOT_TOMES[type] : MOT_UN[type].toLowerCase()}` : `aucun ${MOT_UN[type].toLowerCase()}`;
 const collFr = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
 const sagaPar = id => donnees.sagas.find(s => s.id === id) || null;
+// Date de sortie (l'année), puis l'ancien numéro trouvé (même année), puis le titre
+const chrono = (a, b) => (a.annee || 9999) - (b.annee || 9999) || (a.tome ?? 1e9) - (b.tome ?? 1e9) || collFr.compare(a.titre, b.titre);
 function tomesDe(s) {
-  return [...medias.values()].filter(m => m.saga === s.id && !m.aVerifier)
-    .sort((a, b) => (a.tome ?? 1e9) - (b.tome ?? 1e9) || (a.annee || 9999) - (b.annee || 9999) || collFr.compare(a.titre, b.titre));
+  const liste = [...medias.values()].filter(m => m.saga === s.id && !m.aVerifier).sort(chrono);
+  if (s.ordre !== "manuel") return liste;
+  // (un titre ajouté et pas encore placé va à la fin, dans l'ordre chronologique)
+  const rang = new Map(s.manuel.map((id, k) => [id, k]));
+  return liste.map((m, k) => [m, rang.get(m.id) ?? 1e6 + k]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
 }
+const numeroDans = (s, m) => tomesDe(s).findIndex(x => x.id === m.id) + 1;
 const sagaActive = m => { const s = m.saga ? sagaPar(m.saga) : null; return s && tomesDe(s).length >= 2 ? s : null; };
-// Groupé (piles / séries d'un bloc) ou séparé (chaque tome / saison à part) : bouton « pile », par type
+// Groupé (piles / séries d'un bloc) ou séparé (chaque titre / saison à part) : bouton « pile », par type
 const groupe = type => reglages.groupes?.[type] !== false;
-// Affiche de la saga : celle choisie, sinon celle du tome 1
-const couvertureSaga = (s, tomes = tomesDe(s)) => s.image ? { titre: s.nom, image: s.image, miniature: "" } : (tomes[0] || { titre: s.nom, image: "", miniature: "" });
+// Couverture : celle choisie (lien, fichier, ou affiche d'un des titres), sinon celle du n° 1
+function couvertureSaga(s, tomes = tomesDe(s)) {
+  if (s.image || s.miniature) return { titre: s.nom, image: s.image, miniature: s.miniature };
+  const t = s.couv && medias.get(s.couv);
+  if (t && t.saga === s.id) return t;
+  return tomes[0] || { titre: s.nom, image: "", miniature: "" };
+}
+const sagasDuType = type => donnees.sagas.filter(s => s.type === type).sort((a, b) => collFr.compare(a.nom, b.nom));
+const cherche = (texte, q) => !q || simplifier(texte).includes(simplifier(q).trim());
 
 // Numéro dans un titre : « Toy Story 2 », « Dune, tome 3 », « One Piece T5 » → { base, n }
+// (sert à proposer un nom de saga)
 function numeroDansTitre(titre) {
   let r = /^(.+?)[\s,:.\-–]*\b(?:tome|t\.?|vol\.?|volume|livre|partie|chapitre)\s*(\d{1,3})\b/i.exec(titre);
   if (r && r[1].trim().length > 1) return { base: r[1].trim(), n: +r[2] };
@@ -2259,144 +2277,317 @@ function numeroDansTitre(titre) {
   if (r) return { base: r[1].trim(), n: +r[2] };
   return null;
 }
-function trouverOuCreerSaga(type, nom, wd = "") {
-  let s = donnees.sagas.find(x => x.type === type && ((wd && x.wd === wd) || titreNu(x.nom) === titreNu(nom)));
-  if (!s) { s = { id: nouvelId(), type, nom, image: "", note: 0, wd }; donnees.sagas.push(s); }
-  else if (wd && !s.wd) s.wd = wd;
+function creerSaga(type, nom) {
+  const s = { id: nouvelId(), type, nom: nom.slice(0, 120), image: "", miniature: "", couv: "", note: 0, wd: "", ordre: "chrono", manuel: [] };
+  donnees.sagas.push(s);
   return s;
 }
-// Titres numérotés (« Toy Story », « Toy Story 2 », « Toy Story 3 ») → une saga, même sans Wikidata
-function sagasParTitres(modifiees) {
-  const groupes = new Map();
-  for (const m of medias.values()) {
-    if (!TYPES_SAGA.includes(m.type) || m.saga || m.sagaManuel || m.aVerifier) continue;
-    const num = numeroDansTitre(m.titre), cle = m.type + "|" + titreNu(num ? num.base : m.titre);
-    if (!groupes.has(cle)) groupes.set(cle, []);
-    groupes.get(cle).push({ m, n: num?.n ?? null, base: num ? num.base : m.titre });
-  }
-  for (const g of groupes.values()) {
-    if (g.length < 2 || !g.some(x => x.n != null)) continue;   // au moins 2 titres, dont un numéroté
-    const s = trouverOuCreerSaga(g[0].m.type, g.find(x => x.n == null)?.base || g[0].base);
-    for (const x of g) { x.m.saga = s.id; x.m.tome = x.n ?? (x.m.tome || 1); modifiees.add(x.m.id); }
-  }
-}
-// Rassemble les sagas : Wikidata (« fait partie de la série »), puis titres numérotés.
-// liste = fiches à examiner ; annoncer = petits messages d'avancement (grand rassemblement)
-let rassemblement = null, sagasEnAttente = [];   // (fiches arrivées pendant un rassemblement : traitées juste après)
-async function rassemblerSagas(liste, { annoncer = false } = {}) {
-  if (rassemblement) { sagasEnAttente.push(...liste); return; }
-  liste = liste.filter(m => TYPES_SAGA.includes(m.type) && !m.sagaManuel && !m.aVerifier);
-  rassemblement = { fait: 0, total: liste.length };
-  // (les résultats sont gardés à part et appliqués à la fin : une synchro peut remplacer
-  //  les fiches en mémoire pendant la recherche, qui dure parfois une ou deux minutes)
-  const resultats = new Map();
-  let k = 0;
-  // 4 recherches à la fois (assez rapide, sans surcharger Wikipédia)
-  const ouvrier = async () => {
-    while (k < liste.length) {
-      const m = liste[k++];
-      try { resultats.set(m.id, await infosSaga(m.type, m.titre, m.annee, m.wd)); }
-      catch (e) { /* pas de réseau pour cette fiche : on la reverra une autre fois */ }
-      rassemblement.fait++;
-      if (annoncer === true && rassemblement.fait % 40 === 0) afficherToast(`Sagas : ${rassemblement.fait} / ${liste.length} fiches examinées…`);
-    }
-  };
-  await Promise.all([ouvrier(), ouvrier(), ouvrier(), ouvrier()]);
-  const modifiees = new Set();
-  for (const [id, r] of resultats) {
-    const x = medias.get(id);
-    if (!x || x.sagaManuel) continue;
-    x.wd = r.wd; x.sagaCherchee = true;
-    if (r.saga) { x.saga = trouverOuCreerSaga(x.type, r.saga.nom, r.saga.wd).id; if (r.rang) x.tome = r.rang; }
-    modifiees.add(id);
-  }
-  sagasParTitres(modifiees);
-  // Les sagas vides (plus aucun tome) disparaissent
-  donnees.sagas = donnees.sagas.filter(s => [...medias.values()].some(m => m.saga === s.id));
-  sauverDonnees();
-  ecrireMedias([...modifiees].map(id => medias.get(id)).filter(Boolean));
-  rassemblement = null;
-  rendreContenu();
-  // annoncer : true = lancé à la main (on dit toujours le résultat) ; "si-trouve" = automatique, message seulement s'il y a des sagas
-  const nbSagas = donnees.sagas.filter(s => tomesDe(s).length >= 2).length;
-  if (annoncer === true || (annoncer && nbSagas)) afficherToast(`Sagas rassemblées : ${nbSagas}`);
-  if (sagasEnAttente.length) { const suite = sagasEnAttente.map(m => medias.get(m.id)).filter(Boolean); sagasEnAttente = []; rassemblerSagas(suite); }
-}
-// Au premier lancement de la v0.10.1 : rassembler les fiches déjà là (une seule fois, tous appareils)
-function rassemblementInitial() {
-  if (donnees.sagasRassemblees || rassemblement) return;
-  donnees.sagasRassemblees = true;
-  sauverDonnees();
-  // en silence (le message recouvrait la fiche ouverte au démarrage — audit E4)
-  rassemblerSagas([...medias.values()], { annoncer: "si-trouve" });
-}
-// --- Affiche de la saga : un tome, une affiche trouvée en ligne, ou celle par défaut (tome 1) ---
-function ouvrirAfficheSaga(s) {
-  const v2 = $("voile2"), tomes = tomesDe(s);
-  v2.className = "voile " + (estPC() ? "centre" : "bas");
-  v2.dataset.quoi = "saga";
-  const choix = [...new Set(tomes.map(t => t.image).filter(Boolean))];
-  const grille = urls => urls.map(u => `<button class="aff" data-saga-aff="${s.id}" data-url="${echapper(u)}"><span class="aff-v">${vignette({ titre: s.nom, image: u, miniature: "" }).replace(' loading="lazy"', "").replace("<img ", `<img onload="verifierHauteur(this)" `)}</span></button>`).join("");
-  v2.innerHTML = `<div class="fenetre affiches" role="dialog" aria-label="Affiche de la saga">
-    <div class="fhd"><h2>Affiche · ${echapper(s.nom)}</h2><button class="btn-icone" data-action="saga-aff-fermer" aria-label="Fermer">${ic("x")}</button></div>
-    <div class="aff-grille" id="saga-grille">${grille(choix)}<div class="aff-attente">Recherche…</div></div>
-    <div class="deux aff-bas"><button class="btn" data-saga-aff="${s.id}" data-url="">Celle du tome 1</button><button class="btn" data-action="saga-aff-fermer">Fermer</button></div></div>`;
-  v2.hidden = false;
-  jetonSaga = GardeFiche.ouvrir(() => { fermerVoile2(); return true; });
-  chercherAffiches(s.type === "court" ? "film" : s.type, s.nom).catch(() => []).then(urls => {
-    if ($("saga-grille")) $("saga-grille").innerHTML = grille([...new Set([...choix, ...urls])]);
+// Ranger des fiches dans une saga (ordre manuel : à la fin) / les en sortir
+function rangerDans(s, fiches) {
+  fiches.forEach(m => {
+    const avant = sagaPar(m.saga);
+    if (avant && avant !== s) avant.manuel = avant.manuel.filter(id => id !== m.id);
+    m.saga = s.id; m.sagaManuel = true;
+    if (s.ordre === "manuel" && !s.manuel.includes(m.id)) s.manuel.push(m.id);
   });
+  ecrireMedias(fiches); sauverDonnees();
 }
+function sortirDe(fiches) {
+  fiches.forEach(m => {
+    const s = sagaPar(m.saga);
+    if (s) { s.manuel = s.manuel.filter(id => id !== m.id); if (s.couv === m.id) s.couv = ""; }
+    m.saga = ""; m.tome = null; m.sagaManuel = true;
+  });
+  ecrireMedias(fiches); sauverDonnees();
+}
+
+// --- 2e couche (#voile2) : bulle d'une saga, choix de saga, ajout de titres, couverture ---
 let jetonSaga = null;
-function fermerVoile2() { const v2 = $("voile2"); v2.hidden = true; v2.innerHTML = ""; v2.dataset.quoi = ""; GardeFiche.fermer(jetonSaga); jetonSaga = null; }
-// Menu ⋯ de la fiche › « Saga… » : ranger la fiche dans une saga, en sortir, changer son numéro
-function menuSagaFiche(el, m) {
-  const sagas = donnees.sagas.filter(s => s.type === m.type).sort((a, b) => collFr.compare(a.nom, b.nom));
-  const actuelle = sagaPar(m.saga);
-  const choix = [
-    { titre: actuelle ? `Saga : ${actuelle.nom}` : "Ranger dans une saga" },
-    { id: "nouvelle", html: `${ic("plus", "s")}Nouvelle saga…` },
-    ...(actuelle ? [{ id: "tome", html: `<span>N° dans la saga<small>${m.tome ? `actuellement ${m.tome}` : "pas de numéro"}</small></span>` }, { id: "sortir", html: `${ic("x", "s")}Sortir de la saga`, danger: true }] : []),
-    ...sagas.filter(s => s.id !== m.saga).slice(0, 30).map(s => ({ id: s.id, html: `<span>${echapper(s.nom)}<small>${tomesDe(s).length} ${MOT_TOMES[s.type]}</small></span>` }))
-  ];
-  ouvrirMenu(el, choix, async i => {
-    const c = choix[i]?.id;
-    if (!c) return;
-    // Saisie d'abord : annuler la fenêtre ne doit rien enregistrer (audit B13)
-    let tome = null, nom = "";
-    if (c === "tome") {
-      tome = parseFloat(String(await demander("Numéro dans la saga", m.tome || "", { nombre: true, aide: "ex. 2" }) || "").replace(",", "."));
-      if (!(tome > 0)) return;
-    }
-    if (c === "nouvelle") {
-      nom = await demander("Nom de la saga", numeroDansTitre(m.titre)?.base || m.titre);
-      if (!nom) return;
-    }
-    const f = medias.get(m.id);
-    if (!f) return;
-    majFiche(f, x => {
-      x.sagaManuel = true;
-      if (c === "sortir") { x.saga = ""; x.tome = null; return; }
-      if (c === "tome") { x.tome = tome; return; }
-      if (c === "nouvelle") { x.saga = trouverOuCreerSaga(f.type, nom).id; return; }
-      x.saga = c;
-    });
-    donnees.sagas = donnees.sagas.filter(s => [...medias.values()].some(x => x.saga === s.id));
-    sauverDonnees();
-  }, { classe: "menu-long" });
+function ouvrirV2(html, forme) {
+  const v2 = $("voile2");
+  v2.className = "voile voile2 " + forme;
+  v2.dataset.quoi = "saga";
+  v2.innerHTML = html;
+  v2.hidden = false;
+  if (!jetonSaga) jetonSaga = GardeFiche.ouvrir(() => { fermerVoile2(); return true; });
+  return v2.firstElementChild;
 }
-// Menu ⋯ d'une saga déroulée : renommer, défaire
-function menuSaga(el, s) {
-  ouvrirMenu(el, [{ html: `${ic("crayon", "s")}Renommer` }, { html: `${ic("x", "s")}Défaire la saga<small>les tomes redeviennent des fiches séparées</small>`, danger: true }], async i => {
-    if (i === 0) { const nom = await demander("Nom de la saga", s.nom); if (nom) { s.nom = nom; sauverDonnees(); rendreContenu(); } return; }
-    const tomes = tomesDe(s), numeros = tomes.map(t => t.tome);
-    tomes.forEach(t => { t.saga = ""; t.tome = null; t.sagaManuel = true; });
-    donnees.sagas = donnees.sagas.filter(x => x.id !== s.id);
-    ecrireMedias(tomes); sauverDonnees(); rendreContenu();
-    afficherToast(`Saga « ${s.nom} » défaite`, () => {
-      donnees.sagas.push(s); tomes.forEach((t, k) => { t.saga = s.id; t.tome = numeros[k]; }); ecrireMedias(tomes); sauverDonnees(); rendreContenu();
+function fermerVoile2() { const v2 = $("voile2"); v2.hidden = true; v2.innerHTML = ""; v2.dataset.quoi = ""; GardeFiche.fermer(jetonSaga); jetonSaga = null; }
+const fermerV2 = `<button class="btn-icone" data-action="saga-aff-fermer" aria-label="Fermer">${ic("x")}</button>`;
+const pastilleSt = t => `<span class="pastille-st-mini" style="--c:var(--st-${t.statut})">${nomStatut(t.statut, t.type)}</span>`;
+
+// Bulle d'une saga (toucher une pile). Téléphone : elle part de l'affiche (une pointe la montre),
+// titres en petites affiches sur 4 colonnes. PC : petite fenêtre centrée, titres en liste compacte.
+function bulleSagaHTML(s, pc) {
+  const tomes = tomesDe(s), mot = MOT_UN[s.type];
+  const vus = tomes.filter(t => t.statut === "fini").length;
+  const resume = [nbTitres(s.type, tomes.length), vus ? `${vus} ${MOTS[s.type].vus.toLowerCase()}` : "", s.ordre === "manuel" ? "ordre manuel" : "par date de sortie"].filter(Boolean).join(" · ");
+  const tete = `<div class="bs-tete">${pc ? vignette(couvertureSaga(s, tomes)) : ""}
+    <div class="bs-tt"><h3>${echapper(s.nom)}</h3><div class="bs-me">${resume}</div>${s.note ? `<div class="bs-note">${etoiles(s.note)}</div>` : ""}</div>
+    <button class="btn-mini" data-saga-modifier="${s.id}">${ic("crayon", "s")}${pc ? "Modifier la saga" : "Modifier"}</button>${fermerV2}</div>`;
+  const corps = pc
+    ? `<div class="bs-liste">${tomes.map((t, k) => `<button class="bs-l" data-fiche="${t.id}"><span class="bs-n">${k + 1}</span>${vignette(t)}
+        <span class="bs-ti">${echapper(t.titre)}</span><span class="bs-an">${t.annee || ""}</span>${pastilleSt(t)}<span class="bs-et">${etoiles(t.note)}</span></button>`).join("")}</div>`
+    : `<div class="bs-grille">${tomes.map((t, k) => `<button class="bs-c" data-fiche="${t.id}"><span class="bs-v">${vignette(t)}<span class="bs-num">${mot} n° ${k + 1}</span></span>
+        <span class="bs-et">${etoiles(t.note)}</span><span class="bs-bas">${pastilleSt(t)}<span class="bs-an">${t.annee || ""}</span></span></button>`).join("")}</div>`;
+  return `<div class="bulle-saga ${pc ? "pc" : ""}" role="dialog" aria-label="${echapper(s.nom)}">${pc ? "" : `<span class="bs-queue"></span>`}${tete}${corps}</div>`;
+}
+function ouvrirBulleSaga(s, ancre) {
+  const pc = estPC();
+  const b = ouvrirV2(bulleSagaHTML(s, pc), pc ? "centre" : "bulle");
+  if (pc) { animer(b, [{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: DOUX }); return; }
+  // Sous l'affiche touchée (au-dessus s'il y a plus de place), sans dépasser de l'écran
+  const r = (ancre.querySelector(".vg") || ancre).getBoundingClientRect();
+  const h = b.offsetHeight, dessous = innerHeight - r.bottom - 22, dessus = r.top - 22;
+  const enBas = h <= dessous || dessous >= dessus;
+  const place = enBas ? dessous : dessus;
+  if (h > place) b.style.maxHeight = Math.max(160, place) + "px";
+  if (enBas) b.style.top = Math.min(r.bottom + 12, innerHeight - 170) + "px"; else b.style.bottom = Math.min(innerHeight - r.top + 12, innerHeight - 170) + "px";
+  const bl = b.getBoundingClientRect().left, cx = r.left + r.width / 2 - bl;
+  const q = b.querySelector(".bs-queue");
+  q.classList.add(enBas ? "haut" : "bas");
+  q.style.left = Math.max(14, Math.min(b.offsetWidth - 30, cx - 8)) + "px";
+  b.style.transformOrigin = `${cx}px ${enBas ? "0" : "100%"}`;
+  animer(b, [{ opacity: 0, transform: "scale(.4)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: "cubic-bezier(.3, 1.35, .5, 1)" });
+}
+
+// --- ⋯ › « Saga… » d'une fiche : toutes les sagas du type, avec une recherche (v0.19 : plus de limite à 30) ---
+function listeRangerHTML(m, q) {
+  const l = sagasDuType(m.type).filter(s => s.id !== m.saga && cherche(s.nom, q));
+  return l.map(s => `<button class="reg" data-saga-ranger="${s.id}" data-pour="${m.id}"><span>${echapper(s.nom)}</span><span class="val">${nbTitres(s.type, tomesDe(s).length)}</span></button>`).join("")
+    || `<div class="reg petit-gris">${q ? "Aucune saga trouvée" : "Aucune autre saga"}</div>`;
+}
+function ouvrirRangerSaga(m) {
+  const actuelle = sagaPar(m.saga), n = sagasDuType(m.type).length;
+  ouvrirV2(`<div class="fenetre regl ranger-saga" role="dialog" aria-label="Saga">
+    <div class="fhd"><h2>${actuelle ? "Changer de saga" : "Ranger dans une saga"}</h2>${fermerV2}</div>
+    ${actuelle ? `<div class="groupe"><div class="reg"><span>${echapper(actuelle.nom)}<small class="petit-gris">${MOT_UN[m.type]} n° ${numeroDans(actuelle, m)}</small></span>
+      <button class="btn-mini rouge-t" data-saga-sortir="${m.id}">${ic("x", "s")}Sortir de la saga</button></div></div>` : ""}
+    <label class="cherche-saga">${ic("cherche", "s")}<input id="rs-cherche" data-pour="${m.id}" type="search" placeholder="Chercher parmi ${n} saga${n > 1 ? "s" : ""}" autocomplete="off" aria-label="Chercher une saga"></label>
+    <div class="groupe"><button class="reg acc-t" data-saga-nouvelle-pour="${m.id}"><span>${ic("plus", "s")} Nouvelle saga…</span></button><div id="rs-liste">${listeRangerHTML(m, "")}</div></div></div>`,
+    estPC() ? "centre" : "bas");
+}
+
+// --- Réglages › Sagas : la liste ---
+function listeSagasHTML(type, q) {
+  return sagasDuType(type).filter(s => cherche(s.nom, q)).map(s => {
+    const tomes = tomesDe(s);
+    return `<button class="reg saga-reg" data-aller="saga=${s.id}">${vignette(couvertureSaga(s, tomes))}
+      <span class="sr-t">${echapper(s.nom)}<small class="petit-gris">${nbTitres(s.type, tomes.length)}${s.ordre === "manuel" ? " · ordre manuel" : ""}</small></span>
+      <span class="val">${etoiles(s.note)}${ic("droite")}</span></button>`;
+  }).join("") || `<div class="reg petit-gris">${q ? "Aucune saga trouvée" : "Aucune saga pour l'instant"}</div>`;
+}
+function ouvrirSagas() {
+  if (!TYPES_SAGA.includes(ui.sagasType)) ui.sagasType = TYPES_SAGA.includes(ui.type) ? ui.type : "film";
+  const type = ui.sagasType;
+  ouvrirVoile("sagas", estPC() ? "centre" : "plein", `<div class="fenetre regl sagas-regl" role="dialog" aria-label="Sagas">
+    <div class="fhd"><button class="btn-icone" data-action="fermer" aria-label="Retour">${ic("retour")}</button><h2>Sagas</h2></div>
+    <div class="seg sagas-types">${TYPES_SAGA.map(t => `<button data-sagas-type="${t}" aria-pressed="${t === type}">${typeDe(t).court || typeDe(t).nom}</button>`).join("")}</div>
+    <label class="cherche-saga">${ic("cherche", "s")}<input id="sagas-cherche" type="search" placeholder="Chercher une saga" autocomplete="off" aria-label="Chercher une saga"></label>
+    <div class="groupe"><button class="reg acc-t" data-action="saga-nouvelle"><span>${ic("plus", "s")} Nouvelle saga…</span></button><div id="sagas-liste">${listeSagasHTML(type, "")}</div></div></div>`);
+}
+
+// --- Réglages › Sagas › une saga ---
+function ouvrirSaga(s) {
+  const tomes = tomesDe(s), mot = MOT_UN[s.type], manuel = s.ordre === "manuel";
+  ouvrirVoile("saga", estPC() ? "centre" : "plein", `<div class="fenetre regl saga-regl" role="dialog" aria-label="${echapper(s.nom)}">
+    <div class="fhd"><button class="btn-icone" data-action="fermer" aria-label="Retour">${ic("retour")}</button><h2>${echapper(s.nom)}</h2></div>
+    <div class="sg-tete"><button class="sg-couv" data-saga-couv="${s.id}" aria-label="Changer la couverture">${vignette(couvertureSaga(s, tomes), "", true)}<span class="fi-crayon">${ic("crayon")}</span></button>
+      <div class="sg-infos"><button class="sg-nom" data-saga-renommer="${s.id}">${echapper(s.nom)}${ic("crayon", "s")}</button>
+        <span class="petit-gris">${typeDe(s.type).court || typeDe(s.type).nom} · ${nbTitres(s.type, tomes.length)}</span>
+        <span class="note">${[1, 2, 3, 4, 5].map(i => `<button class="et ${i <= s.note ? "on" : ""}" data-saga-note="${s.id}:${i}" aria-label="Saga : ${i} étoile${i > 1 ? "s" : ""}">★</button>`).join("")}</span>
+        <button class="btn-mini" data-saga-couv="${s.id}">${ic("photo", "s")}Changer la couverture</button></div></div>
+    <div class="sect">Ordre</div>
+    <div class="seg sg-ordre">${[["chrono", "Chronologique"], ["manuel", "Manuel"]].map(([v, n]) => `<button data-saga-ordre="${s.id}:${v}" aria-pressed="${s.ordre === v}">${n}</button>`).join("")}</div>
+    <p class="petit-gris sg-aide">${manuel ? "Glisse les titres par la poignée. Revenir en Chronologique garde ton ordre de côté." : "Par date de sortie. Passe en Manuel pour les ranger toi-même."}</p>
+    <div class="groupe sg-titres" data-saga="${s.id}">${tomes.map((t, k) => `<div class="reg sg-t" data-id="${t.id}">
+      ${manuel ? `<span class="sg-poignee" aria-label="Déplacer">${ic("poignee")}</span>` : ""}<span class="sg-n">${mot} n° ${k + 1}</span>${vignette(t)}
+      <span class="sg-ti">${echapper(t.titre)}</span><span class="sg-an">${t.annee || ""}</span>
+      <button class="btn-icone" data-saga-retirer="${t.id}" aria-label="Retirer de la saga">${ic("x", "s")}</button></div>`).join("")
+      || `<div class="reg petit-gris">Aucun titre pour l'instant</div>`}</div>
+    <button class="btn sg-bouton" data-saga-ajouter="${s.id}">${ic("plus", "s")}Ajouter des ${MOT_TOMES[s.type]}</button>
+    <button class="btn sg-bouton rouge-t" data-saga-supprimer="${s.id}">${ic("poubelle", "s")}Supprimer la saga</button>
+    <p class="petit-gris sg-aide">Supprimer la saga ne supprime aucun titre : ils redeviennent des fiches séparées.</p></div>`);
+}
+// Redessine la page de la saga (en gardant le défilement) et la collection
+function majSaga(s) {
+  if (adresse.fenetre === "saga" && adresse.id === s.id) {
+    const y = $("voile").querySelector(".fenetre")?.scrollTop || 0;
+    ouvrirSaga(s);
+    const f = $("voile").querySelector(".fenetre"); if (f) f.scrollTop = y;
+  }
+  rendreContenu();
+}
+// Ordre manuel : glisser un titre par sa poignée (doigt ou souris)
+document.addEventListener("pointerdown", e => {
+  const p = e.target.closest(".sg-poignee");
+  if (!p || e.button > 0) return;
+  const ligne = p.closest(".sg-t"), boite = ligne.parentElement, s = sagaPar(boite.dataset.saga), f = boite.closest(".fenetre");
+  if (!s) return;
+  e.preventDefault();
+  ligne.classList.add("glisse");
+  const bouge = ev => {
+    const autres = [...boite.querySelectorAll(".sg-t")].filter(x => x !== ligne);
+    const apres = autres.find(x => { const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; });
+    if (apres) { if (ligne.nextElementSibling !== apres) boite.insertBefore(ligne, apres); }
+    else if (boite.lastElementChild !== ligne) boite.appendChild(ligne);
+    const r = f.getBoundingClientRect();   // près du bord : la fenêtre défile
+    if (ev.clientY < r.top + 70) f.scrollTop -= 10; else if (ev.clientY > r.bottom - 50) f.scrollTop += 10;
+  };
+  const fin = () => {
+    removeEventListener("pointermove", bouge); removeEventListener("pointerup", fin); removeEventListener("pointercancel", fin);
+    ligne.classList.remove("glisse");
+    s.manuel = [...boite.querySelectorAll(".sg-t")].map(x => x.dataset.id);
+    sauverDonnees(); majSaga(s); vibrer();
+  };
+  addEventListener("pointermove", bouge); addEventListener("pointerup", fin); addEventListener("pointercancel", fin);
+});
+
+// --- Ajouter des titres de ma collection (cases à cocher) ---
+let ajoutSaga = null;   // { id, coches: Set }
+function listeAjoutHTML(s, q) {
+  const l = [...medias.values()].filter(m => m.type === s.type && !m.aVerifier && m.saga !== s.id && cherche(m.titre, q)).sort(chrono);
+  const plus = l.length > 150;
+  return l.slice(0, 150).map(m => { const on = ajoutSaga.coches.has(m.id), autre = sagaPar(m.saga);
+    return `<button class="reg as-l ${on ? "on" : ""}" data-as="${m.id}"><span class="as-case">${ic("ok", "s")}</span>${vignette(m)}
+      <span class="sr-t">${echapper(m.titre)}<small class="petit-gris">${[m.annee, autre ? `déjà dans « ${echapper(autre.nom)} »` : ""].filter(Boolean).join(" · ")}</small></span></button>`; }).join("")
+    + (plus ? `<div class="reg petit-gris">${l.length - 150} autres : précise la recherche</div>` : "")
+    || `<div class="reg petit-gris">${q ? "Rien trouvé dans ta collection" : "Rien à ajouter"}</div>`;
+}
+function libelleAjout(s) { const n = ajoutSaga.coches.size; return n ? `Ajouter ${nbTitres(s.type, n)}` : `Coche des ${MOT_TOMES[s.type]}`; }
+function ouvrirAjoutSaga(s) {
+  ajoutSaga = { id: s.id, coches: new Set() };
+  const q = numeroDansTitre(s.nom)?.base || s.nom;
+  ouvrirV2(`<div class="fenetre regl ajout-saga" role="dialog" aria-label="Ajouter des ${MOT_TOMES[s.type]}">
+    <div class="fhd"><h2>Ajouter des ${MOT_TOMES[s.type]}</h2>${fermerV2}</div>
+    <label class="cherche-saga">${ic("cherche", "s")}<input id="as-cherche" type="search" value="${echapper(q)}" placeholder="Chercher dans ma collection" autocomplete="off" aria-label="Chercher dans ma collection"></label>
+    <div class="groupe" id="as-liste">${listeAjoutHTML(s, q)}</div>
+    <button class="btn pri as-ok" data-action="saga-ajout-ok" disabled>${libelleAjout(s)}</button></div>`, estPC() ? "centre" : "bas");
+}
+
+// --- Couverture : affiche d'un des titres, Google Images + Coller, ou fichier ---
+// (lien collé : seule l'adresse est gardée ; fichier : petite copie gardée dans la saga)
+function ouvrirCouvSaga(s) {
+  const tomes = tomesDe(s), mot = MOT_UN[s.type];
+  const actuelle = s.image || s.miniature ? "" : (s.couv && tomes.some(t => t.id === s.couv) ? s.couv : tomes[0]?.id);
+  const avecImage = tomes.filter(t => t.image || t.miniature);
+  ouvrirV2(`<div class="fenetre regl couv-saga" role="dialog" aria-label="Couverture de la saga">
+    <div class="fhd"><h2>Couverture · ${echapper(s.nom)}</h2>${fermerV2}</div>
+    <div class="sect">L'affiche d'un des ${MOT_TOMES[s.type]}</div>
+    <div class="cs-grille">${avecImage.map(t => `<button class="cs-c ${actuelle === t.id ? "on" : ""}" data-saga-couv-tome="${s.id}:${t.id}">${vignette(t)}<span>${mot} n° ${tomes.indexOf(t) + 1}</span></button>`).join("")
+      || `<p class="petit-gris cs-vide">Aucun titre n'a d'affiche.</p>`}</div>
+    <div class="sect">Ailleurs</div>
+    <div class="trois"><button class="btn" data-saga-google="${s.id}">${ic("cherche", "s")}Google Images</button><button class="btn" data-saga-coller="${s.id}">${ic("lien", "s")}Coller</button><button class="btn" data-saga-fichier="${s.id}">${ic("photo", "s")}Fichier</button></div>
+    <p class="petit-gris sg-aide">Google Images : appui long sur l'image › « Copier l'adresse de l'image », puis reviens et touche Coller.</p>
+    ${s.image || s.miniature || s.couv ? `<button class="btn sg-bouton" data-saga-couv-tome="${s.id}:">Revenir à celle du n° 1</button>` : ""}
+    <input type="file" id="saga-fichier" accept="image/*" hidden data-saga="${s.id}"></div>`, estPC() ? "centre" : "bas");
+}
+function poserCouv(s, { image = "", miniature = "", couv = "" }) {
+  Object.assign(s, { image, miniature, couv });
+  sauverDonnees(); fermerVoile2(); majSaga(s);
+}
+
+// Clics des sagas (bulle, Réglages › Sagas, choix de saga, ajout, couverture) : true = traité
+function actionSaga(el, d) {
+  if (d.action === "saga-aff-fermer") { fermerVoile2(); return true; }
+  if (d.pile) { const s = sagaPar(d.pile); if (s) { ouvrirBulleSaga(s, el); vibrer(); } return true; }
+  if (d.sagaModifier) { fermerVoile2(); aller("saga=" + d.sagaModifier); return true; }
+  if (d.sagasType) { ui.sagasType = d.sagasType; ouvrirSagas(); return true; }
+  if (d.action === "saga-nouvelle") {
+    const type = ui.sagasType || "film";
+    demander(`Nouvelle saga (${(typeDe(type).court || typeDe(type).nom).toLowerCase()})`, "", { aide: "Nom de la saga", ok: "Créer" }).then(nom => {
+      if (!nom) return;
+      const s = creerSaga(type, nom); sauverDonnees(); aller("saga=" + s.id);
     });
-  });
+    return true;
+  }
+  // Fiche › ⋯ › Saga… : ranger, sortir, nouvelle
+  if (d.sagaRanger) {
+    const s = sagaPar(d.sagaRanger), m = medias.get(d.pour);
+    if (s && m) { rangerDans(s, [m]); fermerVoile2(); rendreTout(); afficherToast(`Rangé dans « ${s.nom} »`); }
+    return true;
+  }
+  if (d.sagaSortir) {
+    const m = medias.get(d.sagaSortir), s = m && sagaPar(m.saga);
+    if (s) { sortirDe([m]); fermerVoile2(); rendreTout(); afficherToast(`Sorti de « ${s.nom} »`, () => { rangerDans(s, [m]); rendreTout(); }); }
+    return true;
+  }
+  if (d.sagaNouvellePour) {
+    const m = medias.get(d.sagaNouvellePour);
+    if (m) demander("Nom de la nouvelle saga", numeroDansTitre(m.titre)?.base || m.titre, { ok: "Créer" }).then(nom => {
+      if (!nom) return;
+      const s = creerSaga(m.type, nom); rangerDans(s, [m]); fermerVoile2(); rendreTout(); afficherToast(`Saga « ${s.nom} » créée`);
+    });
+    return true;
+  }
+  // Ajouter des titres : cocher, puis valider
+  if (d.as && ajoutSaga) {
+    const s = sagaPar(ajoutSaga.id); if (!s) return true;
+    const on = !ajoutSaga.coches.has(d.as);
+    on ? ajoutSaga.coches.add(d.as) : ajoutSaga.coches.delete(d.as);
+    el.classList.toggle("on", on);
+    const b = $("voile2").querySelector(".as-ok");
+    if (b) { b.disabled = !ajoutSaga.coches.size; b.textContent = libelleAjout(s); }
+    return true;
+  }
+  if (d.action === "saga-ajout-ok") {
+    const s = sagaPar(ajoutSaga?.id), fiches = [...(ajoutSaga?.coches || [])].map(id => medias.get(id)).filter(Boolean);
+    if (s && fiches.length) { rangerDans(s, fiches); fermerVoile2(); majSaga(s); afficherToast(`${nbTitres(s.type, fiches.length)} ajouté${fiches.length > 1 ? "s" : ""}`); }
+    return true;
+  }
+  // Réglages d'une saga
+  const s = sagaPar(d.sagaNote?.split(":")[0] || d.sagaRenommer || d.sagaOrdre?.split(":")[0] || d.sagaAjouter || d.sagaSupprimer
+    || d.sagaCouv || d.sagaCouvTome?.split(":")[0] || d.sagaGoogle || d.sagaColler || d.sagaFichier || "");
+  if (d.sagaRetirer) {
+    const t = medias.get(d.sagaRetirer), x = t && sagaPar(t.saga);
+    if (x) {
+      const manuel = [...x.manuel], couv = x.couv;
+      sortirDe([t]); majSaga(x);
+      afficherToast(`« ${t.titre} » retiré de la saga`, () => { rangerDans(x, [t]); x.manuel = manuel; x.couv = couv; sauverDonnees(); majSaga(x); });
+    }
+    return true;
+  }
+  if (!s) return false;
+  if (d.sagaNote) { const n = +d.sagaNote.split(":")[1]; s.note = n === s.note ? 0 : n; sauverDonnees(); majSaga(s); vibrer("etoile"); return true; }
+  if (d.sagaRenommer) { demander("Nom de la saga", s.nom, { ok: "Renommer" }).then(nom => { if (nom) { s.nom = nom.slice(0, 120); sauverDonnees(); majSaga(s); } }); return true; }
+  if (d.sagaOrdre) {
+    const v = d.sagaOrdre.split(":")[1];
+    if (s.ordre !== v) {
+      if (v === "manuel" && !s.manuel.length) s.manuel = tomesDe(s).map(t => t.id);   // on part de l'ordre chronologique
+      s.ordre = v; sauverDonnees(); majSaga(s); vibrer();
+    }
+    return true;
+  }
+  if (d.sagaAjouter) { ouvrirAjoutSaga(s); return true; }
+  if (d.sagaSupprimer) {
+    const tomes = tomesDe(s);
+    confirmer(`Supprimer la saga « ${s.nom} » ?`, tomes.length ? `Les ${nbTitres(s.type, tomes.length)} restent dans ta collection, en fiches séparées.` : "", { ok: "Supprimer", danger: true }).then(oui => {
+      if (!oui) return;
+      const manuel = [...s.manuel], couv = s.couv;
+      sortirDe(tomes);
+      donnees.sagas = donnees.sagas.filter(x => x !== s); sauverDonnees();
+      retour(); rendreContenu();
+      afficherToast(`Saga « ${s.nom} » supprimée`, () => { donnees.sagas.push(s); rangerDans(s, tomes); s.manuel = manuel; s.couv = couv; sauverDonnees(); rendreTout(); });
+    });
+    return true;
+  }
+  if (d.sagaCouv) { ouvrirCouvSaga(s); return true; }
+  if (d.sagaCouvTome) { poserCouv(s, { couv: d.sagaCouvTome.split(":")[1] || "" }); return true; }
+  if (d.sagaGoogle) {
+    const mot = { film: "affiche", court: "affiche", jeu: "jaquette", livre: "couverture" }[s.type];
+    ouvrirDansNavigateur("https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(`${s.nom} saga ${mot}`));
+    return true;
+  }
+  if (d.sagaColler) {
+    demander("Adresse de l'image", "", { coller: true, aide: "https://…", ok: "Choisir" }).then(u => {
+      if (u == null || u === "") return;
+      const url = lienValide(u);
+      if (url) poserCouv(s, { image: url }); else afficherToast("Ce n'est pas une adresse d'image (https://…)");
+    });
+    return true;
+  }
+  if (d.sagaFichier) { $("saga-fichier")?.click(); return true; }
+  return false;
 }
 
 // ---------- Mode « Trier » (Réglages › Trier mes fiches) ----------
@@ -2983,7 +3174,7 @@ function actionVer(oui) {
   const m = ficheVer();
   if (!m) return;
   const copie = structuredClone(m);
-  if (oui) { m.aVerifier = false; m.cree = Date.now(); ecrireMedia(m); rassemblerSagas([m]); } else effacerMedias([m.id]);
+  if (oui) { m.aVerifier = false; m.cree = Date.now(); ecrireMedia(m); } else effacerMedias([m.id]);
   const h = { i: ver.i, oui, annuler: () => { medias.set(copie.id, copie); ecrireMedia(copie); } };
   ver.hist.push(h);
   if (oui) ver.faits++;
@@ -3462,17 +3653,13 @@ document.addEventListener("click", e => {
   if (el.matches(".points i")) { allerPage(+d.page); return; }
   if (d.aller) { aller(d.aller); return; }
   // Sagas : déplier une pile, noter la saga, choisir son affiche, ses réglages
-  if (d.pile) { ui.sagasOuvertes.has(d.pile) ? ui.sagasOuvertes.delete(d.pile) : ui.sagasOuvertes.add(d.pile); rendreContenu(); vibrer(); return; }
-  if (d.sagaNote) { const [id, n] = d.sagaNote.split(":"), s = sagaPar(id); if (s) { s.note = +n === s.note ? 0 : +n; sauverDonnees(); rendreContenu(); vibrer("etoile"); } return; }
-  if (d.sagaAffiche) { const s = sagaPar(d.sagaAffiche); if (s) ouvrirAfficheSaga(s); return; }
-  if (d.sagaMenu) { const s = sagaPar(d.sagaMenu); if (s) menuSaga(el, s); return; }
-  if (d.sagaAff) { const s = sagaPar(d.sagaAff); if (s) { s.image = lienValide(d.url); sauverDonnees(); fermerVoile2(); rendreContenu(); } return; }
-  if (d.action === "saga-aff-fermer") { fermerVoile2(); return; }
+  if (actionSaga(el, d)) return;
   if (d.action === "mode-jeux") {
     const suivant = MODES_JEUX[(MODES_JEUX.findIndex(x => x.id === modeJeux()) + 1) % MODES_JEUX.length];
     changerReglage("jeux", suivant.id); rendreOutils(); rendreContenu(); vibrer(); afficherToast(suivant.nom); return;
   }
   if (d.action === "pile") { changerReglage("groupes", { ...(reglages.groupes || {}), [ui.type]: !groupe(ui.type) }); rendreOutils(); rendreContenu(); vibrer(); return; }
+  if (d.fiche && el.closest("#voile2")) fermerVoile2();   // un titre de la bulle d'une saga
   if (d.fiche && !el.closest("#voile")) {
     if (adresse.fiche === d.fiche) return;
     // Sur PC, passer d'une fiche à l'autre ne remplit pas l'historique
@@ -3547,7 +3734,6 @@ document.addEventListener("click", e => {
       return;
     }
     // --- Fiche ---
-    case "sagas-rassembler": retour(); afficherToast("Recherche des sagas…"); rassemblerSagas([...medias.values()], { annoncer: true }); return;
     case "note-plustard": if (m) majFiche(m, x => { x.notePlusTard = !x.notePlusTard; if (x.notePlusTard) x.note = 0; }); return;
     case "menu-fiche": {
       if (!m) return;
@@ -3559,7 +3745,7 @@ document.addEventListener("click", e => {
       ouvrirMenu(el, choix, i => {
         const c = choix[i].id;
         if (c === "modifier") location.replace("#modifier=" + m.id);
-        else if (c === "saga") setTimeout(() => menuSagaFiche(el, m), 160);
+        else if (c === "saga") setTimeout(() => ouvrirRangerSaga(m), 160);
         else {
           effacerMedias([m.id]);
           retour();
@@ -3865,6 +4051,10 @@ let rechercheTelOuverte = false;
 let minuteurAvis = null;
 document.addEventListener("input", e => {
   const t = e.target;
+  // Sagas : recherches (choix de saga d'une fiche, Réglages › Sagas, ajout de titres)
+  if (t.id === "rs-cherche") { const m = medias.get(t.dataset.pour); if (m) $("rs-liste").innerHTML = listeRangerHTML(m, t.value); return; }
+  if (t.id === "sagas-cherche") { $("sagas-liste").innerHTML = listeSagasHTML(ui.sagasType, t.value); return; }
+  if (t.id === "as-cherche") { const s = sagaPar(ajoutSaga?.id); if (s) $("as-liste").innerHTML = listeAjoutHTML(s, t.value); return; }
   // Cases De / À d'une période : on garde la saisie (pour ne rien perdre si le formulaire est redessiné)
   if (t.dataset.perTexte !== undefined) { saisiePeriode(t); return; }
   // Mode Trier : l'avis est gardé tout de suite (sans redessiner la carte), enregistré après une petite pause
@@ -3917,6 +4107,13 @@ document.addEventListener("change", async e => {
   if (t.dataset.sup !== undefined) {
     const v = t.value.trim();
     if (v) { donnees.supports[+t.dataset.sup] = v; sauverDonnees(); }
+    return;
+  }
+  if (t.id === "saga-fichier") {
+    const s = sagaPar(t.dataset.saga), f = t.files[0];
+    if (!s || !f) return;
+    try { poserCouv(s, { miniature: await reduireFichier(f) }); }
+    catch (err) { afficherToast("Image illisible"); }
     return;
   }
   if (t.id === "tri-fichier") {
@@ -4118,7 +4315,7 @@ function lireFeuilleImages(classeur, ws, type) {
   return lignes;
 }
 const COLONNES_SAGAS = [
-  { header: "Saga", key: "nom", width: 30 }, { header: "Type", key: "type", width: 8 }, { header: "Note", key: "note", width: 7 }, { header: "Image", key: "image", width: 40 }
+  { header: "Saga", key: "nom", width: 30 }, { header: "Type", key: "type", width: 8 }, { header: "Note", key: "note", width: 7 }, { header: "Ordre", key: "ordre", width: 14 }, { header: "Image", key: "image", width: 40 }
 ];
 const COLONNES_SAISONS = [
   { header: "Série", key: "serie", width: 30 }, { header: "Année", key: "annee", width: 8 }, { header: "Saison", key: "n", width: 8 },
@@ -4143,7 +4340,7 @@ async function exporterExcel() {
         statut: nomStatut(m.statut, m.type), revoir: ouiNon(m.revoir), infini: ouiNon(m.infini), note: m.note || "", notePlusTard: ouiNon(m.notePlusTard), coeur: ouiNon(m.coeur), prio: ouiNon(m.prio),
         vu: m.passages.map(p => texteDate(p)).join(" ; "), support: m.support,
         genres: m.genres.join(", "), tags: m.tags.join(", "),
-        saga: sagaPar(m.saga)?.nom || "", tome: m.tome || "",
+        saga: sagaPar(m.saga)?.nom || "", tome: sagaPar(m.saga) ? numeroDans(sagaPar(m.saga), m) : "",
         saisons: suiviSaisons(m) ? resumeSaisons(m) : "", avis: m.avis,
         image: m.image, imgBoite: m.imgs.boite.image, imgCart: m.imgs.cart.image, afficheChoisie: ouiNon(m.afficheChoisie), aVerifier: ouiNon(m.aVerifier), ajoute: dateCourte(m.cree)
       })));
@@ -4166,7 +4363,7 @@ async function exporterExcel() {
       type: typeDe(r.type).un, titre: r.titre, annee: r.annee || "", cat: CATEGORIES.find(c => c.id === r.cat)?.nom || r.cat, date: r.date
     })));
     // Sagas (leur note et leur affiche à elles) et saisons des séries suivies saison par saison
-    ajouterFeuille(classeur, "Sagas", COLONNES_SAGAS, donnees.sagas.map(s => ({ nom: s.nom, type: typeDe(s.type).un, note: s.note || "", image: s.image })));
+    ajouterFeuille(classeur, "Sagas", COLONNES_SAGAS, donnees.sagas.map(s => ({ nom: s.nom, type: typeDe(s.type).un, note: s.note || "", ordre: s.ordre === "manuel" ? "Manuel" : "Chronologique", image: s.image })));
     ajouterFeuille(classeur, "Saisons", COLONNES_SAISONS, liste.filter(suiviSaisons).flatMap(m => m.saisons.liste.map(s => ({
       serie: m.titre, annee: m.annee || "", n: s.n, statut: NOMS_SAISON[s.statut], note: s.note || "", vu: s.passages.map(p => texteDate(p)).join(" ; "), image: s.image
     }))));
@@ -4212,7 +4409,7 @@ async function importerExcel(champ) {
       let s = sagasImport.find(x => x.type === type && titreNu(x.nom) === titreNu(nom));
       if (!s) {
         const ancienne = donnees.sagas.find(x => x.type === type && titreNu(x.nom) === titreNu(nom));
-        s = ancienne ? { ...ancienne } : { id: nouvelId(), type, nom, image: "", note: 0, wd: "" };
+        s = ancienne ? { ...ancienne, manuel: [] } : { id: nouvelId(), type, nom, image: "", miniature: "", couv: "", note: 0, wd: "", ordre: "chrono", manuel: [] };
         sagasImport.push(s);
       }
       return s.id;
@@ -4222,6 +4419,8 @@ async function importerExcel(champ) {
       // (sagaDe d'abord : appelée dans find, elle ne tournait jamais sur une liste encore vide)
       const id = sagaDe(typeDuTexte(l["Type"]), l["Saga"]), s = sagasImport.find(x => x.id === id);
       s.note = Math.max(0, Math.min(5, Math.round(+l["Note"] || 0))); s.image = lienValide(l["Image"]);
+      if (s.image) s.miniature = "";
+      s.ordre = simplifier(String(l["Ordre"] || "")).startsWith("manuel") ? "manuel" : "chrono"; s.feuille = true;
     });
     // Saisons : onglet « Saisons » (une ligne par saison)
     const saisonsImport = new Map();
@@ -4275,7 +4474,9 @@ async function importerExcel(champ) {
     if (supports.length) donnees.supports = supports;
     if (rejetes) donnees.rejetes = rejetes;
     // Sagas du fichier (celles qui ont encore au moins une fiche)
-    donnees.sagas = colSaga ? sagasImport.filter(s => nouvelles.some(m => m.saga === s.id)) : donnees.sagas;
+    // Ordre manuel : repris de la colonne « Tome » (numéro dans la saga) ; les sagas de l'onglet « Sagas » restent, même vides
+    sagasImport.forEach(s => { if (s.ordre === "manuel") s.manuel = nouvelles.filter(m => m.saga === s.id).sort((a, b) => (a.tome ?? 1e9) - (b.tome ?? 1e9) || chrono(a, b)).map(m => m.id); });
+    donnees.sagas = colSaga ? sagasImport.filter(s => s.feuille || nouvelles.some(m => m.saga === s.id)).map(({ feuille, ...s }) => s) : donnees.sagas;
     if (feuilleSagas || sagasImport.length) donnees.sagasRassemblees = true;
     sauverDonnees();
     retour();
