@@ -1,6 +1,6 @@
 # Médiathèque — journal des nouveautés
 
-## v0.19.0 — 2026-12-08
+## v0.18.2 — 2026-12-08
 - **Trier › Compléter plus agréable** : chaque bloc rempli (Note, date, Affiche, Tags) passe au vert avec une coche qui se dessine.
 - Étoiles : rebond en cascade quand on note.
 - Date ajoutée : la grille se replie, la pastille apparaît avec un petit « pop » ; **Modifier** rouvre la grille sur cette date, **+** ajoute une autre date (Annuler referme).
