@@ -1,5 +1,8 @@
 # Médiathèque — journal des nouveautés
 
+## v0.18.1 — 2026-12-08
+- Bandeau d'années : l'année est centrée dans sa pastille (elle était collée à gauche, la pastille semblait décalée).
+
 ## v0.18.0 — 2026-12-08
 - **Adolescence** : nouvelle date sans date précise, comme Enfance. Dans la frise : Enfance tout au début, Adolescence juste avant 2010 (si des dates d'avant 2010 existent, elle prend la place de décembre 2009 dans la frise horizontale).
 - **Trier › « Enfance ? »** (provisoire) : les fiches datées Enfance défilent ; glisser à gauche = garder Enfance (elle ne revient plus), à droite = passer en Adolescence. Bouton Retour pour annuler. L'onglet disparaît quand tout est trié.

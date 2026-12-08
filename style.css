@@ -343,7 +343,8 @@ body.tel .panneau { display: none; }
 .per-ans { position: relative; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
 .per-ans::-webkit-scrollbar { display: none; }
 .per-ans::before, .per-ans::after { content: ""; flex: 0 0 calc(50% - 29px); }
-.per-ans button { flex: 0 0 auto; width: 54px; height: 30px; border-radius: 15px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; transition: background-color .2s, color .2s; }
+/* (text-align : les boutons héritent sinon de l'alignement à gauche : l'année était collée au bord gauche de sa pastille) */
+.per-ans button { flex: 0 0 auto; width: 54px; height: 30px; border-radius: 15px; font-size: 13px; text-align: center; padding: 0; color: var(--muted); font-variant-numeric: tabular-nums; transition: background-color .2s, color .2s; }
 .per-ans button.dans { color: var(--ink); font-weight: 600; }
 .per-ans button.on { background: var(--acc); color: var(--acc-ink); font-weight: 700; }
 .per-mois { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
