@@ -1,5 +1,8 @@
 # Médiathèque — journal des nouveautés
 
+## v0.20.1 — 2026-12-18
+- Mode Cartouches : les **cartouches Switch, DS et 3DS** sont plus petites, à peu près de la taille d'une icône de jeu PC (dessinées ou en vraie photo). (Sorti d'abord sous le n° 0.19.2 sans changer le numéro de l'appli : les téléphones déjà en 0.20.0 ne le recevaient pas.)
+
 ## v0.20.0 — 2026-12-08
 - **Sagas, tout à la main** : plus de bouton « Rassembler les sagas (bêta) » ni de recherche automatique (Wikidata, titres numérotés). Les sagas déjà là restent.
 - **Réglages › Sagas** (nouvelle section) : liste par type (Livres, Films, Jeux, Courts) avec recherche ; **Nouvelle saga** ; pour chaque saga : renommer, noter, **changer la couverture**, **ordre**, **ajouter des titres** de ma collection (cases à cocher), en retirer, supprimer la saga (les titres restent, en fiches séparées).
@@ -10,9 +13,6 @@
 - **Textes selon le type** : Tome n° 3 / Film n° 3 / Jeu n° 3 / Épisode n° 3, « 7 tomes », « 5 films »…
 - **Bug corrigé** : ⋯ › Saga… n'affichait que les 30 premières sagas ; maintenant toutes, avec une recherche.
 - Excel : colonne « Tome » = numéro dans la saga ; onglet Sagas avec une colonne **Ordre** (Chronologique / Manuel), reprise à l'import.
-## v0.19.2 — 2026-12-08
-- Mode Cartouches : les **cartouches Switch, DS et 3DS** sont plus petites, à peu près de la taille d'une icône de jeu PC (dessinées ou en vraie photo).
-
 ## v0.19.1 — 2026-12-08
 - Mode Cartouches : une **vraie photo de disque** (PlayStation, Wii, GameCube…) est détourée toute seule : découpée en rond, trou du milieu percé, fine marge autour enlevée. Le fond blanc d'une photo carrée disparaît.
 
