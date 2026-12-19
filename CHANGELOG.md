@@ -1,5 +1,10 @@
 # Médiathèque — journal des nouveautés
 
+## v0.20.2 — 2026-12-19
+- Réglages dans l’ordre commun à toutes mes applis : Fiches, puis Affichage › Données › Compte › À propos.
+- Nouveau : tri par défaut, pour toutes les listes (ajout récent, titre, année, note, dernier vu).
+- Rappel de sauvegarde Excel (Jamais / 2 sem. / 1 mois), Nouveautés (ce journal), Réinitialiser cet appareil.
+
 ## v0.20.1 — 2026-12-18
 - Mode Cartouches : les **cartouches Switch, DS et 3DS** sont plus petites, à peu près de la taille d'une icône de jeu PC (dessinées ou en vraie photo). (Sorti d'abord sous le n° 0.19.2 sans changer le numéro de l'appli : les téléphones déjà en 0.20.0 ne le recevaient pas.)
 

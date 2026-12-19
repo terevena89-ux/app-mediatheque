@@ -618,7 +618,17 @@ body.pc .f-horiz .fh-noms { width: 96px; }
 }
 
 /* Couleurs du petit panneau des listes déroulantes (champs-mobile.js) et de l'écran Notes (notes-idees.js) */
-.pm-voile, .ni-ecran { --pm-fond: var(--surface); --pm-texte: var(--ink); --pm-discret: var(--muted); --pm-trait: var(--line); --pm-accent: var(--acc); --pm-champ: var(--bg); --pm-appui: var(--sunk); --pm-police: var(--police); }
+.pm-voile, .ni-ecran, .rc-zone, .rc-ecran, .rc-bulle { --pm-fond: var(--surface); --pm-texte: var(--ink); --pm-discret: var(--muted); --pm-trait: var(--line); --pm-accent: var(--acc); --pm-champ: var(--bg); --pm-appui: var(--sunk); --pm-police: var(--police); --rc-fond: var(--surface); --rc-danger: var(--st-abandon); }
+/* Réglages (reglages-communs.js) : Thème et Nouveautés ouverts comme les autres fenêtres */
+.rg-btns .btn { flex: 1; }
+.compteur .reg:last-child { border-bottom: 1px solid var(--line); }
+.compteur:last-child .reg:last-child { border-bottom: 0; }
+.rc-m { z-index: 40; display: flex; align-items: flex-end; background: rgba(10, 12, 18, .45); overflow: hidden; }
+.rc-m .fenetre { height: calc(100% - 12px); border-radius: 12px 12px 0 0; }
+ (min-width: 900px) {
+  .rc-m { align-items: center; justify-content: center; padding: 24px; }
+  .rc-m .fenetre { height: auto; max-width: 460px; max-height: 86vh; border-radius: 10px; }
+}
 
 /* Jaquettes réglables dans la fiche (PC, Réglages › Jaquettes) */
 body.pc .fi-aff { width: calc(72px * var(--jq, 1)); height: calc(108px * var(--jq, 1)); }

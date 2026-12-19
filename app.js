@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.20.1";
+const VERSION = "v0.20.2";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 const TYPES = [
@@ -702,7 +702,7 @@ function lireAdresse() {
     else if (p.startsWith("modifier=")) { r.fenetre = "modifier"; r.id = p.slice(9); }
     else if (p.startsWith("saga=")) { r.fenetre = "saga"; r.id = p.slice(5); }   // Réglages › Sagas › une saga
     else if (p === "affiche") r.affiche = true;   // « Choisir l'affiche », par-dessus la fiche
-    else r.fenetre = p;   // ajout, reglages, theme, supports
+    else r.fenetre = p;   // ajout, reglages, supports
   });
   return r;
 }
@@ -825,8 +825,9 @@ function correspond(m) {
   return true;
 }
 const rangSupport = m => { if (!m.support) return 1e4; const i = donnees.supports.indexOf(m.support); return i < 0 ? 1e3 : i; };
+const triChoisi = () => reglages.tris[ui.type] || reglages.triDefaut || "ajout";   // Réglages › Tri par défaut
 // Le tri choisi pour ce type ; la page En cours (1) ne se range pas par note (pas encore fini) : ajout récent à la place
-const triDe = page => { const t = reglages.tris[ui.type] || "ajout"; return t === "note" && page === 1 ? "ajout" : t; };
+const triDe = page => { const t = triChoisi(); return t === "note" && page === 1 ? "ajout" : t; };
 function trier(liste, page = null) {
   const tri = triDe(page);
   const fr = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
@@ -1144,7 +1145,7 @@ function rendreOutils() {
     $("outils").innerHTML = `<div class="puces">${TYPES.map(t => `<button class="puce" data-frise-type="${t.id}" aria-pressed="${ui.friseTypes.has(t.id)}">${ic(t.id, "s")}${t.nom}</button>`).join("")}</div>`;
     return;
   }
-  const tri = TRIS.find(x => x.id === (reglages.tris[ui.type] || "ajout"));
+  const tri = TRIS.find(x => x.id === (triChoisi()));
   const vues = VUES.filter(v => v.id !== "tab" || estPC());
   const vue = vueActuelle();
   retenir(".vues .vind");
@@ -1905,7 +1906,6 @@ function rendreFenetre(opts = {}) {
   if (f === "trier") { if (nouvelle) ouvrirTri(); return; }
   if (f === "modifier") { const m = medias.get(adresse.id); if (m) ouvrirModifier(m); else retour(); return; }
   if (f === "reglages") ouvrirReglages();
-  else if (f === "theme") ouvrirTheme();
   else if (f === "supports") ouvrirSupports();
   else if (f === "sagas") ouvrirSagas();
   else if (f === "saga") { const s = sagaPar(adresse.id); if (s) ouvrirSaga(s); else { retour(); return; } }
@@ -2090,55 +2090,64 @@ function enregistrerModif() {
   location.replace("#" + adresseFiche(m.id));
 }
 
-// --- Réglages ---
-const NOMS_THEME = { auto: "Auto", clair: "Clair", sombre: "Sombre" };
-function seg(nom, choix, actuel) {
-  return `<div class="seg" data-reglage="${nom}">${choix.map(([v, t]) => `<button data-valeur="${v}" aria-pressed="${actuel === v}">${t}</button>`).join("")}</div>`;
+function seDeconnecter() {
+  confirmer("Se déconnecter ?", metaDonnees?.hasPendingWrites || metaMedias?.hasPendingWrites
+    ? "Attention : des modifications ne sont pas encore envoyées (hors ligne ?). En te déconnectant maintenant, elles risquent de ne pas partir."
+    : "Tes fiches restent en sécurité dans ton compte.", { ok: "Se déconnecter", danger: true }).then(oui => oui &&
+    signOut(auth).then(() => location.reload()).catch(err => afficherToast("Déconnexion impossible : " + err.message, null, "", true)));
 }
+// --- Réglages : écran dessiné par reglages-communs.js (même ordre dans toutes mes applis) ---
+const noeud = html => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+ReglagesCommuns.init({
+  appli: NOM_APPLI, nom: "Médiathèque", version: VERSION,
+  classes: { titre: "sect", groupe: "groupe", ligne: "reg", valeur: "val", segments: "seg", boutons: "reg rg-btns", bouton: "btn",
+    panneau: "fenetre regl", tete: "fhd", retour: "btn-icone" },
+  classeEcran: "voile rc-m",
+  icone: nom => ({ chevron: ic("droite"), exporter: ic("telecharger", "s"), importer: ic("envoyer", "s") })[nom] || "",
+  theme: { lire: () => reglages.theme, changer: v => { changerReglage("theme", v); window.appliquerTheme(v); } },
+  notes: () => NotesIdees.ouvrir(donnees.idees, texte => { donnees.idees = texte; sauverDonnees(); }),
+  excel: { exporter: exporterExcel, importer: () => $("fichier-import").click() },
+  compte: { info: () => infoCompte, synchro: noeud(`<div class="reg"><span>Synchro</span><span class="synchro"></span></div>`),
+    deconnecter: MODE_DEMO ? null : seDeconnecter },
+  reinit: { cles: [CLE_REGLAGES] },
+  pret: () => pret() && medias.size > 0,
+  apres: () => majSynchro()
+});
+const regl = (nom, defaut, apres = () => {}) => ({ lire: () => reglages[nom] ?? defaut, changer: v => { changerReglage(nom, v); apres(v); } });
+const interOuiNon = (titre, nom, apres) => ({ nom: titre, interrupteur: true, lire: () => reglages[nom] !== "non", changer: v => { changerReglage(nom, v ? "oui" : "non"); apres?.(); } });
+const racine = document.documentElement.dataset;
+const curseur = (titre, nom, min, max) => ({ element: noeud(`<div class="reg"><span>${titre}</span><span class="curseur"><input type="range" min="${min}" max="${max}" step="0.05" value="${reglages[nom]}" data-curseur="${nom}" aria-label="Taille : ${titre}"><b>${Math.round(reglages[nom] * 100)} %</b></span></div>`) });
 function ouvrirReglages() {
-  const accent = document.documentElement.dataset.accent;
   ouvrirVoile("reglages", estPC() ? "centre" : "plein", `<div class="fenetre regl" role="dialog" aria-label="Réglages">
     <div class="fhd"><h2>Réglages</h2><button class="btn-icone" data-action="fermer" aria-label="Fermer">${ic("x")}</button></div>
-    <div class="sect">À trier</div>
-    <div class="groupe"><button class="reg" data-aller="trier"><span>Trier mes fiches<small class="petit-gris">compléter, découvrir, vérifier une liste</small></span><span class="val">${aVerifierListe().length ? `${aVerifierListe().length} à vérifier` : "bêta"}${ic("droite")}</span></button>
-</div>
-    <div class="sect">Sagas</div>
-    <div class="groupe"><button class="reg" data-aller="sagas"><span>Mes sagas<small class="petit-gris">créer, remplir, ordre, couverture</small></span><span class="val">${donnees.sagas.length}${ic("droite")}</span></button></div>
-    <div class="sect">Compte</div>
-    <div class="groupe">
-      <div class="reg"><span class="resume">${echapper(infoCompte)}</span><span class="synchro"></span></div>
-      ${MODE_DEMO ? "" : `<button class="reg" data-action="deconnexion"><span>Se déconnecter</span>${ic("sortie")}</button>`}
-    </div>
-    <div class="sect">Apparence</div>
-    <div class="groupe">
-      <button class="reg" data-aller="theme"><span>Thème</span><span class="val">${NOMS_THEME[reglages.theme]}${ic("droite")}</span></button>
-      <div class="reg"><span>Couleur</span><span class="accents">${ACCENTS.map(a => `<button class="pastille-acc" data-accent="${a.id}" aria-pressed="${accent === a.id}" title="${a.nom}" aria-label="${a.nom}"></button>`).join("")}</span></div>
-      ${estPC() ? `<div class="reg"><span>Texte</span><span class="curseur"><input type="range" min="0.85" max="1.5" step="0.05" value="${reglages.texte}" data-curseur="texte" aria-label="Taille du texte"><b>${Math.round(reglages.texte * 100)} %</b></span></div>
-        <div class="reg"><span>Jaquettes</span><span class="curseur"><input type="range" min="0.7" max="2" step="0.05" value="${reglages.jaquettes}" data-curseur="jaquettes" aria-label="Taille des jaquettes"><b>${Math.round(reglages.jaquettes * 100)} %</b></span></div>
-        <button class="reg" data-action="largeurs"><span>Largeurs (barre, fiche, colonnes)</span><span class="val">Remettre</span></button>
-        <div class="reg"><span>Police</span>${seg("police", [["plex", "IBM Plex Sans"], ["figtree", "Figtree"]], reglages.police)}</div>
-        <div class="reg"><span>Fiche</span>${seg("fichePC", [["bandeau", "Bandeau"], ["flou", "Fond flou"], ["simple", "Simple"]], reglages.fichePC)}</div>`
-      : `<div class="reg"><span>Vibrations</span>${seg("vibrations", [["oui", "Oui"], ["non", "Non"]], reglages.vibrations)}</div>`}
-      <div class="reg"><span>Animations</span>${seg("animations", [["completes", "Complètes"], ["simples", "Simples"]], reglages.animations)}</div>
-      <div class="reg"><span>Frise</span>${seg("frise", FRISES.map(f => [f.id, f.nom]), reglages.frise)}</div>
-      <div class="reg"><span>Voir aussi<small class="petit-gris">suggestions sous la fiche</small></span>${seg("voirAussi", [["oui", "Oui"], ["non", "Non"]], voirAussiActif() ? "oui" : "non")}</div>
-    </div>
-    <div class="sect">Jeux</div>
-    <div class="groupe">
-      <div class="reg"><span>Relief<small class="petit-gris">en mosaïque</small></span>${seg("relief", [["penche", "Penché"], ["survol", "Au survol"], ["non", "Non"]], reglages.relief || "penche")}</div>
-    </div>
-    <div class="sect">Listes</div>
-    <div class="groupe">
-      <button class="reg" data-aller="supports"><span>Supports</span><span class="val">${donnees.supports.length}${ic("droite")}</span></button>
-      <button class="reg" data-action="notes"><span>Notes</span><span class="val">${ic("droite")}</span></button>
-    </div>
-    <div class="sect">Excel</div>
-    <div class="deux"><button class="btn" data-action="export">${ic("telecharger", "s")}Exporter</button><button class="btn" data-action="import">${ic("envoyer", "s")}Importer</button></div>
-    <input type="file" id="fichier-import" accept=".xlsx" hidden>
-    <div class="sect">Données</div>
-    ${compteurHTML()}
-    <p class="version">${VERSION}</p></div>`);
-  majSynchro();
+    <div id="reglages-communs"></div>
+    <input type="file" id="fichier-import" accept=".xlsx" hidden></div>`);
+  ReglagesCommuns.dessiner($("reglages-communs"), {
+    avant: [
+      { titre: "Fiches", lignes: [
+        { nom: "Trier mes fiches", sous: "compléter, découvrir, vérifier une liste", valeur: () => aVerifierListe().length ? `${aVerifierListe().length} à vérifier` : "bêta", ouvrir: () => aller("trier") },
+        { nom: "Mes sagas", sous: "créer, remplir, ordre, couverture", valeur: () => String(donnees.sagas.length), ouvrir: () => aller("sagas") },
+        { nom: "Supports", valeur: () => String(donnees.supports.length), ouvrir: () => aller("supports") },
+        // Vaut pour tous les types : les tris choisis à la main dans chaque liste repartent de là
+        { nom: "Tri par défaut", liste: TRIS.filter(t => !t.jeux).map(t => [t.id, t.nom]), ...regl("triDefaut", "ajout", () => { changerReglage("tris", {}); rendreOutils(); rendreContenu(); }) },
+        { ...interOuiNon("Voir aussi", "voirAussi"), sous: "suggestions sous la fiche" }
+      ] }
+    ],
+    affichage: [
+      { element: noeud(`<div class="reg"><span>Couleur</span><span class="accents">${ACCENTS.map(a => `<button class="pastille-acc" data-accent="${a.id}" aria-pressed="${racine.accent === a.id}" title="${a.nom}" aria-label="${a.nom}"></button>`).join("")}</span></div>`) },
+      ...(estPC() ? [
+        curseur("Texte", "texte", 0.85, 1.5), curseur("Jaquettes", "jaquettes", 0.7, 2),
+        { element: noeud(`<button class="reg" data-action="largeurs"><span>Largeurs (barre, fiche, colonnes)</span><span class="val">Remettre</span></button>`) },
+        { nom: "Police", choix: [["plex", "IBM Plex Sans"], ["figtree", "Figtree"]], ...regl("police", "plex", v => { racine.police = v; }) },
+        { nom: "Fiche", choix: [["bandeau", "Bandeau"], ["flou", "Fond flou"], ["simple", "Simple"]], ...regl("fichePC", "bandeau") }
+      ] : []),
+      { nom: "Frise", choix: FRISES.map(f => [f.id, f.nom]), ...regl("frise", "horiz", () => { if (adresse.frise) { rendreEntete(); rendreContenu(); } }) },
+      { nom: "Relief", sous: "jeux, en mosaïque", choix: [["penche", "Penché"], ["survol", "Survol"], ["non", "Non"]], ...regl("relief", "penche", v => { racine.relief = v; redresser(); }) },
+      { nom: "Animations", choix: [["completes", "Complètes"], ["simples", "Simples"]], ...regl("animations", "completes", v => { racine.anim = v; }) },
+      estPC() ? null : interOuiNon("Vibration", "vibrations", () => vibrer())
+    ],
+    donnees: [{ element: noeud(compteurHTML()) }]
+  });
 }
 // Compteur : fiches par type, images gardées, poids des données (et part de l'espace gratuit Firebase)
 function compteurHTML() {
@@ -2149,16 +2158,11 @@ function compteurHTML() {
   const poids = octets < 1e6 ? `${Math.max(1, Math.round(octets / 1024))} Ko` : `${(octets / 1048576).toFixed(1).replace(".", ",")} Mo`;
   const part = octets / (1024 ** 3) * 100;   // espace gratuit de Firestore : 1 Go
   const partTexte = part < 0.1 ? "moins de 0,1 %" : `${part.toFixed(1).replace(".", ",")} %`;
-  return `<div class="groupe compteur">
+  return `<div class="compteur">
     <div class="reg"><span>Fiches</span><span class="val">${liste.length}</span></div>
     <div class="reg"><span class="resume">${parType}</span></div>
     <div class="reg"><span>Images gardées</span><span class="val">${images}</span></div>
     <div class="reg"><span>Poids</span><span class="val">${poids} · ${partTexte} de l'espace gratuit</span></div></div>`;
-}
-function ouvrirTheme() {
-  ouvrirVoile("theme", estPC() ? "centre" : "plein", `<div class="fenetre regl" role="dialog" aria-label="Thème">
-    <div class="fhd"><button class="btn-icone" data-action="fermer" aria-label="Retour">${ic("retour")}</button><h2>Thème</h2></div>
-    <div class="groupe">${Object.entries(NOMS_THEME).map(([v, n]) => `<button class="reg" data-theme="${v}"><span>${n}</span><span class="radio ${reglages.theme === v ? "on" : ""}"></span></button>`).join("")}</div></div>`);
 }
 function ouvrirSupports() {
   if ($("voile").querySelector(".supports")?.contains(document.activeElement)) return;
@@ -3726,7 +3730,7 @@ document.addEventListener("click", e => {
     case "fermer-recherche":
       rechercheTelOuverte = false; ui.recherche = ""; $("recherche-tel").value = ""; $("cherche-tel").hidden = true; rendreContenu(); return;
     case "menu-tri":
-      ouvrirMenu(el, trisDe(ui.type).map(t => ({ nom: t.nom, coche: (reglages.tris[ui.type] || "ajout") === t.id })), i => {
+      ouvrirMenu(el, trisDe(ui.type).map(t => ({ nom: t.nom, coche: (triChoisi()) === t.id })), i => {
         reglages.tris[ui.type] = trisDe(ui.type)[i].id; changerReglage("tris", reglages.tris); rendreOutils(); rendreContenu();
       });
       return;
@@ -3862,20 +3866,11 @@ document.addEventListener("click", e => {
     case "chercher-affiche": chercherAffiche(); return;
     case "enregistrer-modif": enregistrerModif(); return;
     // --- Réglages ---
-    case "deconnexion":
-      confirmer("Se déconnecter ?", metaDonnees?.hasPendingWrites || metaMedias?.hasPendingWrites
-        ? "Attention : des modifications ne sont pas encore envoyées (hors ligne ?). En te déconnectant maintenant, elles risquent de ne pas partir."
-        : "Tes fiches restent en sécurité dans ton compte.", { ok: "Se déconnecter", danger: true }).then(oui => oui &&
-        signOut(auth).then(() => location.reload()).catch(err => afficherToast("Déconnexion impossible : " + err.message, null, "", true)));
-      return;
     case "largeurs":
       changerReglage("largCote", null); changerReglage("largPanneau", null); changerReglage("colonnes", {});
       appliquerTailles(); rendreContenu();
       afficherToast("Largeurs remises comme au départ");
       return;
-    case "notes": NotesIdees.ouvrir(donnees.idees, texte => { donnees.idees = texte; sauverDonnees(); }); return;
-    case "export": exporterExcel(); return;
-    case "import": $("fichier-import").click(); return;
     case "ajout-support":
       donnees.supports.push("Nouveau"); sauverDonnees(); ouvrirSupports();
       { const champs = document.querySelectorAll("[data-sup]"); champs[champs.length - 1]?.select(); }
@@ -4037,23 +4032,6 @@ document.addEventListener("click", e => {
   if (d.accent && el.closest(".accents")) {
     changerReglage("accent", d.accent); document.documentElement.dataset.accent = d.accent;
     document.querySelectorAll(".pastille-acc").forEach(b => b.setAttribute("aria-pressed", b === el));
-    return;
-  }
-  if (d.valeur && el.closest("[data-reglage]")) {
-    const nom = el.closest("[data-reglage]").dataset.reglage;
-    changerReglage(nom, d.valeur);
-    el.closest(".seg").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b === el));
-    if (nom === "police") document.documentElement.dataset.police = d.valeur;
-    if (nom === "onglets") { document.documentElement.dataset.onglets = d.valeur; requestAnimationFrame(poserPlaquetteOnglets); }
-    if (nom === "animations") document.documentElement.dataset.anim = d.valeur;
-    if (nom === "relief") { document.documentElement.dataset.relief = d.valeur; redresser(); }
-    if (nom === "formesJeux") { rendreOutils(); rendreContenu(); }
-    if (nom === "frise" && adresse.frise) { rendreEntete(); rendreContenu(); }
-    return;
-  }
-  if (d.theme) {
-    changerReglage("theme", d.theme); window.appliquerTheme(d.theme);
-    document.querySelectorAll("[data-theme] .radio").forEach(r => r.classList.toggle("on", r.closest("[data-theme]") === el));
     return;
   }
   if (d.supprSup !== undefined) {
@@ -4402,7 +4380,8 @@ async function exporterExcel() {
       serie: m.titre, annee: m.annee || "", n: s.n, statut: NOMS_SAISON[s.statut], note: s.note || "", vu: s.passages.map(p => texteDate(p)).join(" ; "), image: s.image
     }))));
     await telechargerClasseur(classeur, NOM_APPLI);
-  } catch (err) { afficherToast("Export impossible : " + err.message); }
+    return true;
+  } catch (err) { afficherToast("Export impossible : " + err.message); return false; }
 }
 async function importerExcel(champ) {
   const fichier = champ.files[0];
