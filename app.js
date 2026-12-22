@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.20.2";
+const VERSION = "v0.21.0";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 const TYPES = [
@@ -810,12 +810,17 @@ const FILTRES_BETA = {
   annee:    { nom: "Sans année",         test: m => !m.annee },
   support:  { nom: "Sans support",       test: m => !m.support, jeux: true }
 };
+// Tous les mots tapés sont dans la fiche (titre, créateur, genres ou tags) ?
+function contientMots(m, texte) {
+  const mots = simplifier(texte).split(/\s+/).filter(Boolean);
+  if (!mots.length) return true;
+  const t = simplifier([m.titre, m.createur, m.genres.join(" "), m.tags.join(" ")].join(" "));
+  return mots.every(x => t.includes(x));
+}
+// « Filtrer la liste » n'existe que sur PC : fenêtre rétrécie en vue téléphone, le filtre ne s'applique plus
+const texteFiltre = () => estPC() ? ui.recherche : "";
 function correspond(m) {
-  const mots = simplifier(ui.recherche).split(/\s+/).filter(Boolean);
-  if (mots.length) {
-    const t = simplifier([m.titre, m.createur, m.genres.join(" "), m.tags.join(" ")].join(" "));
-    if (!mots.every(x => t.includes(x))) return false;
-  }
+  if (!contientMots(m, texteFiltre())) return false;
   for (const f of ui.filtres) {
     const [genre, valeur] = [f[0], f.slice(2)];
     if (genre === "t" && !m.tags.includes(valeur)) return false;
@@ -973,7 +978,7 @@ function pageHTML(i) {
   const { sections } = contenuPage(i);
   if (!sections.length) {
     // Page vide : un bouton Ajouter pour savoir par où commencer (audit E1)
-    return `<div class="vide-page">${ui.recherche || ui.filtres.size ? "Aucun résultat"
+    return `<div class="vide-page">${texteFiltre() || ui.filtres.size ? "Aucun résultat"
       : `Rien ici pour l'instant<br><button class="btn pri vide-ajout" data-action="ajouter">${ic("plus", "s")}Ajouter</button>`}</div>`;
   }
   const vue = vueActuelle();
@@ -1079,7 +1084,7 @@ function rendreCote() {
   if (!estPC()) { $("cote").innerHTML = ""; return; }
   if (!$("recherche-pc")) {
     $("cote").innerHTML = `<div class="logo"><img referrerpolicy="no-referrer" src="icones/icone.svg" alt="" width="22" height="22">Médiathèque</div>
-      <label class="chercher">${ic("cherche", "s")}<input id="recherche-pc" type="search" placeholder="Chercher" aria-label="Chercher"><kbd>Ctrl K</kbd></label>
+      <label class="chercher">${ic("cherche", "s")}<input id="recherche-pc" type="search" placeholder="Filtrer la liste" aria-label="Filtrer la liste"></label>
       <div id="cote-nav" class="cote-nav"></div>`;
   }
   $("recherche-pc").value = ui.recherche;
@@ -1107,12 +1112,11 @@ function rendreEntete() {
     retenir(".statuts .sind");
     $("entete").innerHTML = `<div class="pc-tete"><h1>${t.nom}</h1>
       <div class="statuts">${pagesDe(ui.type).map(i => `<button class="st ${i === ui.page ? "on" : ""}" data-page="${i}" style="--c:${couleurPage(i)}">${ic(PAGES[i].icone)}${nomPage(i, ui.type)}</button>`).join("")}<i class="sind"></i></div>
-      <span class="sp"></span><button class="btn pri" data-action="ajouter">${ic("plus", "s")}Ajouter</button></div>`;
+      <span class="sp"></span><button class="btn pri" data-action="recherche" title="Chercher dans ma collection ou ajouter un titre (Ctrl K)">${ic("cherche", "s")}Chercher / Ajouter</button></div>`;
     poserTraitStatut();
   } else {
     $("entete").innerHTML = `<div class="tel-tete"><div class="titreS"><small>${t.nom}</small>
         <button class="dtitre" id="dtitre" style="color:${couleurPage(ui.page)}"><span class="dmot">${nomPage(ui.page, ui.type)}</span>${ic("bas", "s")}</button></div>
-      <button class="btn-icone" data-action="recherche" aria-label="Chercher">${ic("cherche")}</button>
       <button class="btn-icone" data-action="frise" aria-label="Frise">${ic("frise")}</button>
       <button class="btn-icone" data-aller="reglages" aria-label="Réglages">${ic("regl")}</button></div>
       <div class="points">${pagesDe(ui.type).map(i => `<i class="${i === ui.page ? "on" : ""}" data-page="${i}" style="--c:${couleurPage(i)}"></i>`).join("")}</div>`;
@@ -1255,7 +1259,6 @@ function rendreTout(opts = {}) {
   rendreContenu();
   rendreOnglets();
   $("fab").hidden = estPC() || !!adresse.frise;
-  $("cherche-tel").hidden = estPC() || !rechercheTelOuverte;
   rendreFiche(opts);
   rendreFenetre(opts);
 }
@@ -1957,18 +1960,25 @@ async function ajouterAvecStatut(infos, type, statut, bouton) {
 // Après un ajout : listes, fenêtre Ajouter et « Voir aussi » se mettent à jour
 function apresAjout() { majAjout(); majVoirAussi(); majVaDec(); rendreContenu(); }
 
-// --- Ajouter : recherche en ligne + ajout à la main ---
-let aj = null;   // { type, texte, resultats, etat, minuteur, controle }
+// --- Chercher / Ajouter : une seule fenêtre, deux onglets (v0.21) ---
+//   "mien"  = « Ma collection » (par défaut) : mes fiches, tous types et tous statuts
+//   "ajout" = « Ajouter » : recherche en ligne + ajout à la main, un type à la fois
+let aj = null;   // { onglet, typeMien, type, texte, resultats, etat, minuteur, controle }
+let ajDepart = "mien";   // onglet à montrer à la prochaine ouverture
+function ouvrirRecherche(onglet = "mien") { ajRetour = null; ajDepart = onglet; aller("ajout"); }
 // Retour depuis une fiche ouverte dans Ajouter : on retrouve la recherche telle quelle
 let ajRetour = null;
 function ouvrirAjout(prerempli = "") {
   const reprise = ajRetour;
   ajRetour = null;
-  aj = reprise || { type: ui.type, texte: prerempli, resultats: [], etat: "" };
-  ouvrirVoile("ajout", estPC() ? "centre" : "plein", `<div class="fenetre ajout" role="dialog" aria-label="Ajouter">
-    <div class="fhd"><h2>Ajouter</h2><button class="btn-icone" data-action="fermer" aria-label="Fermer">${ic("x")}</button></div>
-    <div class="seg aj-types">${TYPES.map(t => `<button data-aj-type="${t.id}">${ic(t.id, "s")}${t.un}</button>`).join("")}</div>
-    <label class="aj-champ">${ic("cherche")}<input id="aj-texte" type="search" placeholder="Titre…" autocomplete="off" aria-label="Titre"></label>
+  // (titre déjà rempli = partage depuis Android : on vient pour ajouter)
+  aj = reprise || { onglet: prerempli ? "ajout" : ajDepart, typeMien: "tous", type: ui.type, texte: prerempli, resultats: [], etat: "" };
+  ajDepart = "mien";
+  ouvrirVoile("ajout", estPC() ? "centre" : "plein", `<div class="fenetre ajout" role="dialog" aria-label="Chercher ou ajouter">
+    <div class="fhd"><h2 id="aj-titre"></h2><button class="btn-icone" data-action="fermer" aria-label="Fermer">${ic("x")}</button></div>
+    <div class="seg aj-onglets"><button data-aj-onglet="mien">Ma collection</button><button data-aj-onglet="ajout">Ajouter</button></div>
+    <div id="aj-types" class="seg aj-types"></div>
+    <label class="aj-champ">${ic("cherche")}<input id="aj-texte" type="search" autocomplete="off"></label>
     <div id="aj-res" class="aj-res"></div></div>`);
   $("aj-texte").value = aj.texte;
   majAjout();
@@ -1978,13 +1988,47 @@ function ouvrirAjout(prerempli = "") {
 }
 function majAjout() {
   if (!aj || !$("aj-res")) return;   // fenêtre fermée entre-temps
-  document.querySelectorAll("[data-aj-type]").forEach(b => b.setAttribute("aria-pressed", b.dataset.ajType === aj.type));
+  const mien = aj.onglet === "mien", choisi = mien ? aj.typeMien : aj.type;
+  $("aj-titre").textContent = mien ? "Chercher" : "Ajouter";
+  document.querySelectorAll("[data-aj-onglet]").forEach(b => b.setAttribute("aria-pressed", b.dataset.ajOnglet === aj.onglet));
+  // « Tous » seulement dans Ma collection (en ligne, chaque type a son propre service de recherche)
+  $("aj-types").innerHTML = (mien ? [{ id: "tous", un: "Tous" }, ...TYPES] : TYPES).map(t =>
+    `<button data-aj-type="${t.id}" aria-pressed="${t.id === choisi}">${mien ? "" : ic(t.id, "s")}${t.un}</button>`).join("");
+  $("aj-texte").placeholder = mien ? "Titre, créateur, genre, tag…" : "Titre à ajouter…";
+  $("aj-texte").setAttribute("aria-label", mien ? "Chercher dans ma collection" : "Titre à ajouter");
   const t = aj.texte.trim();
+  if (mien) { $("aj-res").innerHTML = resultatsMiens(t); return; }
   $("aj-res").innerHTML = !t ? `<div class="aj-info">Tape un titre : l'appli cherche l'affiche et les infos.</div>` :
     `<div class="aj-r manuel" data-ligne="aj-m"${attrOuvrir(aj.type, t)}>${ic("plus")}<span class="aj-t"><b>« ${echapper(t)} »</b><small>sans recherche</small></span>${boutonsStatut(aj.type, t, "data-aj-manuel")}</div>
     ${aj.etat === "charge" ? `<div class="aj-info">Recherche…</div>` : aj.etat === "erreur" ? `<div class="aj-info">Recherche en ligne indisponible : ajoute à la main.</div>`
       : aj.etat === "fini" && !aj.resultats.length ? `<div class="aj-info">Aucun résultat en ligne.</div>` : ""}
     ${aj.resultats.map((r, i) => ligneResultat(r, aj.type, `data-aj-res="${i}"`, "aj-" + i, true)).join("")}`;
+}
+// Onglet « Ma collection » : mes fiches qui contiennent les mots tapés.
+// D'abord les titres qui commencent par le texte, puis ceux qui le contiennent, puis le reste (créateur, genre, tag).
+const MAX_MIENS = 60;
+function resultatsMiens(t) {
+  if (!t) return `<div class="aj-info">Tape un titre, un créateur, un genre ou un tag.</div>`;
+  const q = simplifier(t);
+  const rang = m => { const x = simplifier(m.titre); return x.startsWith(q) ? 0 : x.includes(q) ? 1 : 2; };
+  const liste = [...medias.values()]
+    .filter(m => !m.aVerifier && (aj.typeMien === "tous" || m.type === aj.typeMien) && contientMots(m, t))
+    .map(m => ({ m, r: rang(m) }))
+    .sort((a, b) => a.r - b.r || a.m.titre.localeCompare(b.m.titre, "fr", { numeric: true }));
+  const ou = aj.typeMien === "tous" ? "ta collection" : `tes ${typeDe(aj.typeMien).nom.toLowerCase()}`;
+  return liste.slice(0, MAX_MIENS).map(({ m }) => `<button class="aj-r" data-ouvrir="${echapper(m.id)}">${vignette(m)}
+      <span class="aj-t" title="${echapper(m.titre)}"><b>${echapper(m.titre)}</b><small>${echapper([aj.typeMien === "tous" ? typeDe(m.type).un : "", m.annee, m.createur].filter(Boolean).join(" · "))}</small></span>
+      ${pastilleSt(m)}</button>`).join("")
+    + (liste.length > MAX_MIENS ? `<div class="aj-info">${liste.length - MAX_MIENS} autres : précise la recherche.</div>` : "")
+    + (liste.length ? "" : `<div class="aj-info">« ${echapper(t)} » n'est pas dans ${ou}.</div><button class="btn plein aj-passer" data-aj-onglet="ajout">${ic("plus", "s")}L'ajouter</button>`);
+}
+// Changer d'onglet : le texte tapé reste ; le type choisi dans Ma collection est repris pour ajouter
+function changerOngletAjout(onglet) {
+  if (!aj || aj.onglet === onglet) return;
+  aj.onglet = onglet;
+  if (onglet === "ajout") { if (aj.typeMien !== "tous") aj.type = aj.typeMien; lancerRecherche(); }
+  else majAjout();
+  $("voile").querySelector(".fenetre").scrollTop = 0;
 }
 // Titre déjà dans ma liste : toucher la ligne ouvre sa fiche (Ajouter, Voir aussi de la fiche)
 const attrOuvrir = (type, titre, annee) => { const m = dejaLa(type, titre, annee); return m ? ` data-ouvrir="${echapper(m.id)}"` : ""; };
@@ -3681,7 +3725,7 @@ document.addEventListener("click", e => {
   // Ajouter / Voir aussi : toucher un titre déjà dans ma liste ouvre sa fiche ; refermer ramène où on était
   if (d.ouvrir) {
     if (!medias.has(d.ouvrir) || adresse.fiche === d.ouvrir) return;
-    if (adresse.fenetre === "ajout" && aj) ajRetour = { type: aj.type, texte: aj.texte, resultats: aj.resultats, etat: aj.etat === "charge" ? "" : aj.etat };
+    if (adresse.fenetre === "ajout" && aj) ajRetour = { onglet: aj.onglet, typeMien: aj.typeMien, type: aj.type, texte: aj.texte, resultats: aj.resultats, etat: aj.etat === "charge" ? "" : aj.etat };
     else if (adresse.fiche) vaRetour = { id: adresse.fiche, onglet: ui.vaOnglet };
     aller(adresseFiche(d.ouvrir));
     return;
@@ -3720,15 +3764,12 @@ document.addEventListener("click", e => {
   }
 
   switch (d.action) {
-    case "ajouter": aller("ajout"); return;
+    case "ajouter": ouvrirRecherche("ajout"); return;   // (page vide)
     case "fermer": retour(); return;
     case "fermer-fiche": retour(); return;
     case "frise": if (!adresse.frise) aller("frise"); return;
     case "fermer-frise": retour(); return;
-    case "recherche":
-      rechercheTelOuverte = true; $("cherche-tel").hidden = false; $("recherche-tel").focus(); return;
-    case "fermer-recherche":
-      rechercheTelOuverte = false; ui.recherche = ""; $("recherche-tel").value = ""; $("cherche-tel").hidden = true; rendreContenu(); return;
+    case "recherche": ouvrirRecherche(); return;
     case "menu-tri":
       ouvrirMenu(el, trisDe(ui.type).map(t => ({ nom: t.nom, coche: (triChoisi()) === t.id })), i => {
         reglages.tris[ui.type] = trisDe(ui.type)[i].id; changerReglage("tris", reglages.tris); rendreOutils(); rendreContenu();
@@ -4011,8 +4052,12 @@ document.addEventListener("click", e => {
     return;
   }
   if (d.supprTag && m) { majFiche(m, x => { x.tags = x.tags.filter(t => t !== d.supprTag); }); return; }
-  // Ajouter
-  if (d.ajType) { aj.type = d.ajType; majAjout(); lancerRecherche(); return; }
+  // Chercher / Ajouter
+  if (d.ajOnglet) { changerOngletAjout(d.ajOnglet); return; }
+  if (d.ajType && aj) {
+    if (aj.onglet === "mien") { aj.typeMien = d.ajType; majAjout(); } else { aj.type = d.ajType; lancerRecherche(); }
+    return;
+  }
   if (d.statut && d.ajManuel !== undefined && aj) {
     const t = aj.texte.trim(); if (t) ajouterAvecStatut({ titre: t }, aj.type, d.statut, el);
     return;
@@ -4059,7 +4104,6 @@ function eclatsCoeur(boutons) {
 }
 
 // Saisie : recherche, ajout, fiche (tags, avis, support), supports, nouveau titre du tableau
-let rechercheTelOuverte = false;
 let minuteurAvis = null;
 document.addEventListener("input", e => {
   const t = e.target;
@@ -4079,7 +4123,7 @@ document.addEventListener("input", e => {
     minuteurAvis = setTimeout(() => { const x = medias.get(id); if (x) { x.avis = texte; ecrireMedia(x); rendreContenu(); avisEnregistre(); } }, 700);
     return;
   }
-  if (t.id === "recherche-pc" || t.id === "recherche-tel") { ui.recherche = t.value; rendreContenu(); return; }
+  if (t.id === "recherche-pc") { ui.recherche = t.value; rendreContenu(); return; }
   // Curseurs Texte / Jaquettes (PC) : l'écran change pendant qu'on fait glisser
   if (t.dataset.curseur) {
     changerReglage(t.dataset.curseur, +t.value);
@@ -4087,7 +4131,7 @@ document.addEventListener("input", e => {
     appliquerTailles();
     return;
   }
-  if (t.id === "aj-texte" && aj) { aj.texte = t.value; lancerRecherche(); return; }
+  if (t.id === "aj-texte" && aj) { aj.texte = t.value; if (aj.onglet === "mien") majAjout(); else lancerRecherche(); return; }
   if (t.dataset.champ === "avis") {
     const m = ficheOuverte(); if (!m) return;
     clearTimeout(minuteurAvis);
@@ -4211,14 +4255,16 @@ document.addEventListener("focusout", e => {
   if (caseEnCours && e.target.parentElement === caseEnCours.td) setTimeout(() => { if (caseEnCours && !caseEnCours.td.contains(document.activeElement)) validerCase(); }, 0);
 });
 
-// Clavier : Ctrl+K recherche, Échap ferme, flèches pour passer d'une fiche à l'autre (PC)
+// Clavier : Ctrl+K ouvre Chercher / Ajouter, Échap ferme, flèches pour passer d'une fiche à l'autre (PC)
 document.addEventListener("keydown", e => {
   const t = e.target;
   // Un pop-up de date est ouvert : Échap le ferme, le reste du clavier ne touche pas à ce qu'il y a dessous
   if (pops.length && !t.closest?.(".pop-voile")) { if (e.key === "Escape") { e.preventDefault(); fermerPop(pops[pops.length - 1]); } return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
-    if (estPC()) { $("recherche-pc")?.focus(); $("recherche-pc")?.select(); } else document.querySelector('[data-action="recherche"]')?.click();
+    // Fenêtre déjà ouverte : on revient dans sa case ; une autre fenêtre (Modifier, Réglages…) : on n'y touche pas
+    if ($("aj-texte")) { $("aj-texte").focus(); $("aj-texte").select(); }
+    else if (pret() && !demandeOuverte && $("voile2").hidden && ($("voile").hidden || $("voile").dataset.quoi === "fiche")) ouvrirRecherche();
     return;
   }
   if (t.dataset?.perTexte !== undefined && e.key === "Enter") { e.preventDefault(); validerPeriode(t.dataset.ou); return; }
@@ -4266,7 +4312,7 @@ document.addEventListener("keydown", e => {
 $("btn-connexion").addEventListener("click", seConnecter);
 $("fab").addEventListener("click", () => {
   animer($("fab"), [{ transform: "scale(.88)" }, { transform: "scale(1.06)", offset: .6 }, { transform: "none" }], { duration: 360, easing: "ease-out" });
-  aller("ajout");
+  ouvrirRecherche();
 });
 addEventListener("resize", () => { poserPlaquetteOnglets(); poserPastilleVues(); poserTraitStatut(); });
 

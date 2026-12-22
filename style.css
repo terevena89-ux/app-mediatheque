@@ -115,8 +115,6 @@ body.tel #appli { flex-direction: column; }
 .points { display: flex; gap: 6px; justify-content: center; padding: 2px 0 8px; }
 .points i { width: 6px; height: 6px; border-radius: 3px; background: var(--line); transition: width .3s var(--doux), background .3s; cursor: pointer; }
 .points i.on { width: 18px; background: var(--c); }
-.cherche-tel { display: flex; align-items: center; gap: 8px; margin: 0 12px 8px; padding: 0 4px 0 12px; height: 40px; border-radius: 10px; background: var(--sunk); color: var(--muted); }
-.cherche-tel input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--ink); }
 
 /* Outils : tags, tri, vues */
 .outils { display: flex; align-items: center; gap: 6px; padding: 0 12px 8px; flex-shrink: 0; }
@@ -175,11 +173,12 @@ body.tel #appli { flex-direction: column; }
 .mc-coeur .ic { width: 12px; height: 12px; fill: #FF9FB4; stroke: none; }
 .mc-rev { position: absolute; left: 0; top: 6px; background: var(--acc); color: var(--acc-ink); font-size: 9.5px; font-weight: 700; padding: 1px 5px; }
 
-/* Bouton + */
-.fab { position: absolute; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); width: 56px; height: 56px; border-radius: 16px; z-index: 5;
-  background: var(--acc); color: var(--acc-ink); display: grid; place-items: center;
+/* Bouton Chercher / Ajouter (loupe / +) */
+.fab { position: absolute; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); width: 88px; height: 56px; border-radius: 16px; z-index: 5;
+  background: var(--acc); color: var(--acc-ink); display: flex; align-items: center; justify-content: center; gap: 6px;
   box-shadow: 0 6px 16px color-mix(in srgb, var(--acc) 38%, transparent), 0 2px 4px rgba(var(--oc), .16); }
-.fab .ic { width: 24px; height: 24px; }
+.fab .ic { width: 22px; height: 22px; }
+.fab i { font-style: normal; font-size: 19px; opacity: .55; }
 body.pc .fab { display: none; }
 
 /* ---------- Onglets du bas : 4 styles (Réglages) ---------- */
@@ -449,9 +448,13 @@ body.pc .bloc { min-height: 40px; }
 .ligne-sup input { flex: 1; min-width: 0; height: 34px; border: 0; outline: none; background: none; }
 .supports > .btn { margin-top: 10px; }
 
-/* Ajouter */
+/* Chercher / Ajouter */
+.aj-onglets { margin-bottom: 8px; }
+.aj-onglets button { height: 36px; font-size: 14px; }
+.aj-passer { width: 100%; height: 42px; margin-top: 4px; }
 .aj-types { margin-bottom: 10px; }
 .aj-types button { height: 32px; }
+body.tel .aj-types button { padding: 0 3px; }   /* 6 choix au plus : tout tient sur un petit écran (360 px) */
 .aj-champ { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 12px; border-radius: 10px; background: var(--sunk); color: var(--muted); }
 .aj-champ input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font-size: 16px; color: var(--ink); }
 .aj-statuts { margin: 10px 0 6px; }

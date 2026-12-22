@@ -59,18 +59,13 @@
      Une seule page pour le téléphone et le PC : la mise en page change avec la largeur
      de l'écran (classe « pc » ou « tel » posée sur <body> par app.js). -->
 <div id="appli" hidden>
-  <!-- Barre de gauche (PC seulement) : recherche, types, frise, réglages -->
+  <!-- Barre de gauche (PC seulement) : filtre de la liste, types, frise, réglages -->
   <aside id="cote" class="cote"></aside>
   <!-- Bords à attraper (PC) pour élargir la barre de gauche et le panneau de la fiche -->
   <div class="redim" data-redim="cote" title="Glisser pour élargir"></div>
 
   <main id="zone" class="zone">
     <header id="entete" class="entete"></header>
-    <div id="cherche-tel" class="cherche-tel" hidden>
-      <svg class="ic"><use href="#i-cherche"></use></svg>
-      <input id="recherche-tel" type="search" placeholder="Chercher" aria-label="Chercher">
-      <button class="btn-icone" data-action="fermer-recherche" aria-label="Fermer la recherche"><svg class="ic"><use href="#i-x"></use></svg></button>
-    </div>
     <div id="outils" class="outils"></div>
     <div id="contenu" class="contenu"><div class="vide-page">Chargement…</div></div>
   </main>
@@ -79,8 +74,8 @@
   <div class="redim" data-redim="panneau" id="redim-panneau" title="Glisser pour élargir" hidden></div>
   <aside id="panneau" class="panneau" hidden></aside>
 
-  <!-- Téléphone : bouton + et onglets du bas -->
-  <button id="fab" class="fab" aria-label="Ajouter"><svg class="ic"><use href="#i-plus"></use></svg></button>
+  <!-- Téléphone : bouton Chercher / Ajouter et onglets du bas -->
+  <button id="fab" class="fab" aria-label="Chercher ou ajouter"><svg class="ic"><use href="#i-cherche"></use></svg><i>/</i><svg class="ic"><use href="#i-plus"></use></svg></button>
   <nav id="onglets" class="onglets"></nav>
 </div>
 

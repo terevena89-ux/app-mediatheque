@@ -1,5 +1,13 @@
 # Médiathèque — journal des nouveautés
 
+## v0.21.0 — 2026-12-22
+- **Un seul bouton pour chercher et ajouter** (téléphone : « loupe / + » en bas à droite ; PC : « Chercher / Ajouter » ou Ctrl K). La loupe du haut disparaît sur téléphone.
+- La fenêtre a deux onglets : **Ma collection** (par défaut) cherche dans toutes mes fiches, tous types et tous statuts, avec un filtre par type ; **Ajouter** cherche en ligne comme avant. Le texte tapé reste d'un onglet à l'autre.
+- Titre absent de ma collection : bouton **L'ajouter**, qui lance la recherche en ligne avec le même texte.
+- Toucher un résultat ouvre sa fiche ; la refermer ramène à la recherche.
+- PC : la case de la barre de gauche s'appelle maintenant **Filtrer la liste** (elle filtre la page affichée, comme avant).
+- Partager depuis Android et le bouton Ajouter d'une page vide ouvrent directement l'onglet Ajouter.
+
 ## v0.20.2 — 2026-12-19
 - Réglages dans l’ordre commun à toutes mes applis : Fiches, puis Affichage › Données › Compte › À propos.
 - Nouveau : tri par défaut, pour toutes les listes (ajout récent, titre, année, note, dernier vu).
