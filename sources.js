@@ -386,39 +386,158 @@ const ATTENDU_WD = {
 const NATURES_SERIE = ["Q7725310", "Q24856", "Q1667921", "Q277759", "Q7058673", "Q196600", "Q21191019", "Q2266851", "Q14406742",
   "Q20937557", "Q5398426", "Q1259759", "Q117467246", "Q53764732", "Q1792379", "Q867335", "Q3248417", "Q105420"];
 
-// ---------- Date de sortie (bouton « À sa sortie ») ----------
-// Renvoie la date de sortie la plus précise connue (jour, sinon mois, sinon année), à corriger dans le pop-up.
-// Films et jeux : Wikidata (P577), en préférant la sortie en France (qualificatif P291 = France),
-// sinon la plus ancienne. Séries : 1er épisode (TVmaze). Livres : l'année seulement.
-export async function dateDeSortie(type, titre, annee, signal) {
-  // → { date: "2024-02-28" | "2024-02" | "2024" | "", france: sortie française ?, source: "wikidata" | "tvmaze" | "annee" | "" }
-  const parAnnee = () => annee ? { date: String(annee), france: false, source: "annee" } : { date: "", france: false, source: "" };
-  const enDate = (t, precision) => {
-    const m = /^\+?(\d{4})-(\d{2})-(\d{2})/.exec(t || "");
-    if (!m) return "";
-    if (precision >= 11 && m[3] !== "00") return `${m[1]}-${m[2]}-${m[3]}`;
-    return precision >= 10 && m[2] !== "00" ? `${m[1]}-${m[2]}` : m[1];
-  };
-  try {
-    if (type === "serie") {
-      const s = await lireJSON(`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(titre)}`, signal);
-      const d = /^\d{4}-\d{2}-\d{2}$/.test(s?.premiered || "") ? s.premiered : "";
-      return d ? { date: d, france: false, source: "tvmaze" } : parAnnee();
+// ---------- Date de sortie en France ----------
+// Films : ligne « France » de la fiche technique Wikipédia fr (cinéma, sinon streaming), sinon Wikidata.
+// Jeux : infobox Wikipédia fr (Europe / monde), sinon Wikidata. Séries : 1er épisode (TVmaze). Livres : année seule.
+// Titre identique exigé + année proche : personne ne choisit dans une liste, donc plutôt rien qu'une mauvaise œuvre.
+// Wikidata seul ne suffit pas : souvent date US / festival, et dates abandonnées (rang « deprecated »).
+const MOIS_FR = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"];
+const deux = n => String(n).padStart(2, "0");
+// « {{date|16|décembre|2026|au cinéma}} », « 1er mai 2024 », « 27|10|2017 », « mars 2027 », « 2028 » → date ISO partielle
+function dateWiki(t) {
+  const s = simplifier(t).replace(/\{\{1er\}\}/g, "1").replace(/\{\{date[^|}]*\|/g, " ").replace(/[|{}[\]']/g, " ").replace(/\s+/g, " ");
+  const mois = MOIS_FR.join("|");
+  let m;
+  if ((m = new RegExp(`\\b(\\d{1,2})(?:er)? (${mois}) ((?:19|20)\\d\\d)\\b`).exec(s))) return `${m[3]}-${deux(MOIS_FR.indexOf(m[2]) + 1)}-${deux(m[1])}`;
+  if ((m = /\b(\d{1,2}) (\d{1,2}) ((?:19|20)\d\d)\b/.exec(s)) && +m[2] >= 1 && +m[2] <= 12) return `${m[3]}-${deux(m[2])}-${deux(m[1])}`;
+  if ((m = new RegExp(`\\b(${mois}) ((?:19|20)\\d\\d)\\b`).exec(s))) return `${m[2]}-${deux(MOIS_FR.indexOf(m[1]) + 1)}`;
+  return (/\b(?:19|20)\d\d\b/.exec(s) || [""])[0];
+}
+const sansNotes = t => t.replace(/<!--[\s\S]*?-->/g, "").replace(/<ref[^>]*\/>/gi, "").replace(/<ref[\s\S]*?<\/ref>/gi, "");
+const PAS_LA_SORTIE = /avant[- ]premi|festival|mostra|berlinale|version (longue|restaur)|ressortie|reprise|restaur|dvd|blu-?ray/i;
+const EN_LIGNE = /netflix|prime video|disney ?\+|apple tv|streaming|vid[ée]o à la demande|\bvod\b|hbo|\bmax\b|canal ?\+|paramount ?\+|à la télévision/i;
+// Une ligne peut porter plusieurs dates (« 21 mai (Cannes) ; 23 août (sortie nationale) ») : cinéma d'abord, streaming ensuite
+function dateDeLigne(l) {
+  const bouts = l.split(/;|<br\s*\/?>|,(?=\s*\{\{\s*1?\s*date)/i).filter(b => !PAS_LA_SORTIE.test(b)).map(b => ({ d: dateWiki(b), ligne: EN_LIGNE.test(b) })).filter(b => b.d);
+  return (bouts.find(b => !b.ligne) || bouts[0] || {}).d || "";
+}
+// → { date, france } | null
+function sortieFilmWiki(texte, desc) {
+  const l = sansNotes(texte).split(/\r?\n/), debut = l.findIndex(x => /^\*+[\s':]*\[*\s*(dates?( de)?( premi[èe]re)? (sortie|diffusion)|sorties?)/i.test(x));
+  if (debut < 0) return null;
+  const niveau = x => (/^\*+/.exec(x) || [""])[0].length;
+  const lignes = [l[debut]];
+  for (let i = debut + 1; i < l.length && (niveau(l[i]) > niveau(l[debut]) || !l[i].trim()); i++) lignes.push(l[i]);
+  // « France : date », ou « France : » suivi de dates en dessous
+  const du = pays => {
+    for (let i = 1; i < lignes.length; i++) {
+      const [avant, ...apres] = lignes[i].split(/\s:\s?|:\s/);
+      if (!apres.length || !pays.test(avant)) continue;
+      const sous = [];
+      for (let j = i + 1; j < lignes.length && niveau(lignes[j]) > niveau(lignes[i]); j++) sous.push(lignes[j]);
+      const d = dateDeLigne([apres.join(" : "), ...sous].join(" ; "));
+      if (d) return d;
     }
-    if (type === "livre") return parAnnee();
-    const pages = exactDabord(duBonType(await pagesWiki(`${titre} ${annee || ""} ${MOT_CLE[type]}`, signal, 6), type), titre);
-    const q = pages[0]?.pageprops?.wikibase_item;
-    if (!q) return parAnnee();
-    const e = (await entites([q], "claims", signal))[q];
-    const dates = (e?.claims?.P577 || []).map(c => ({
-      v: c.mainsnak?.datavalue?.value,
-      france: (c.qualifiers?.P291 || []).some(x => x.datavalue?.value?.id === "Q142")
-    })).filter(d => d.v?.time);
-    if (!dates.length) return parAnnee();
-    const choisie = dates.find(d => d.france) || dates.sort((a, b) => a.v.time.localeCompare(b.v.time))[0];
-    const date = enDate(choisie.v.time, choisie.v.precision);
-    return date ? { date, france: choisie.france, source: "wikidata" } : parAnnee();
-  } catch (e) { return parAnnee(); }
+    return "";
+  };
+  const fr = du(/france/i);
+  if (fr) return { date: fr, france: true };
+  // Une seule date sur la ligne même : celle du pays du film
+  const seule = lignes.length === 1 || !lignes.slice(1).some(x => dateWiki(x)) ? dateDeLigne(lignes[0].replace(/^[^:]*:/, "")) : "";
+  if (seule) return { date: seule, france: /\(\s*\[*france|\{\{france/i.test(lignes[0]) || /\bfran[çc]ais/i.test(desc) };
+  const monde = du(/monde|international/i);
+  return monde ? { date: monde, france: false } : null;
+}
+// Infobox jeu : « {{DateJV|JP|…|INT|…}} » par machine (la 1re = sortie d'origine), ou date simple
+function sortieJeuWiki(texte) {
+  const s = sansNotes(texte);
+  for (const champ of ["date détail", "date"]) {
+    const m = new RegExp(`\\n\\s*\\|\\s*${champ}\\s*=([\\s\\S]*?)(?=\\n\\s*\\||\\n\\}\\})`, "i").exec(s);
+    if (!m || !dateWiki(m[1])) continue;
+    const re = /\{\{\s*(?:DateJV|Dates? de sortie de jeu vidéo)\s*\|/gi;
+    let t, hors = "";
+    while ((t = re.exec(m[1]))) {
+      // coupe aux « | » de 1er niveau (les {{date|…}} dedans restent entiers)
+      const parts = [""]; let prof = 0;
+      for (let i = re.lastIndex; i < m[1].length; i++) {
+        const c = m[1][i], c2 = m[1].slice(i, i + 2);
+        if (c2 === "{{" || c2 === "[[") { prof++; parts[parts.length - 1] += c2; i++; continue; }
+        if (c2 === "}}" || c2 === "]]") { if (!prof) break; prof--; parts[parts.length - 1] += c2; i++; continue; }
+        if (c === "|" && !prof) parts.push(""); else parts[parts.length - 1] += c;
+      }
+      const par = {};
+      for (let i = 0; i + 1 < parts.length; i += 2) par[parts[i].trim().toUpperCase()] = dateWiki(parts[i + 1]);
+      const ok = par.FR || par.FRA || par.EU || par.EUR || par.PAL || par.INT || par.WW || par.MONDE;
+      if (ok) return { date: ok, france: true };
+      hors = hors || Object.values(par).find(Boolean) || "";
+    }
+    if (hors) return { date: hors, france: false };
+    return { date: dateWiki(m[1]), france: true };   // sans région = sortie mondiale
+  }
+  return null;
+}
+// Wikidata : France, puis (jeux) Europe / monde ; sinon un pays proche, en le disant (france: false)
+function sortieWikidata(e, type) {
+  const enDate = v => { const m = /^\+?(\d{4})-(\d{2})-(\d{2})/.exec(v?.time || ""); return !m ? "" : v.precision >= 11 ? `${m[1]}-${m[2]}-${m[3]}` : v.precision === 10 ? `${m[1]}-${m[2]}` : m[1]; };
+  const dates = (e?.claims?.P577 || []).filter(c => c.rank !== "deprecated").map(c => ({ d: enDate(c.mainsnak?.datavalue?.value), lieux: (c.qualifiers?.P291 || []).map(x => x.datavalue?.value?.id) }))
+    .filter(x => x.d).sort((a, b) => a.d.localeCompare(b.d));
+  const chez = q => dates.find(x => x.lieux.includes(q))?.d;
+  // Q142 France, Q46 Europe, Q458 UE, Q13780930 monde, Q31 Belgique, Q30 États-Unis
+  const bon = chez("Q142") || (type === "jeu" && (chez("Q46") || chez("Q458") || chez("Q13780930")));
+  if (bon) return { date: bon, france: true };
+  const autre = chez("Q13780930") || chez("Q31") || chez("Q30") || dates.find(x => !x.lieux.length)?.d || dates[0]?.d;
+  return autre ? { date: autre, france: false } : null;
+}
+// Pages du même titre : recherche, sinon une redirection (« Dune 3 » → la page du film)
+async function pagesExactes(type, titre, annee, signal) {
+  const cible = sansPonctuation(titre);
+  const chercher = async an => (await pagesWiki(`${titre} ${an} ${MOT_CLE[type]}`, signal, 8)).filter(p => sansPonctuation(sansParentheses(p.title)) === cible);
+  // (tous les mots doivent être dans la page : l'ancienne année d'un titre repoussé n'y est parfois plus)
+  let pages = await chercher(annee || "");
+  if (!pages.length && annee) pages = await chercher("");
+  if (!pages.length) {
+    const r = await lireJSON(wikiAPI("fr", { titles: titre, prop: "description|pageprops", ppprop: "wikibase_item" }), signal);
+    if (r.query?.redirects) pages = Object.values(r.query.pages || {});
+  }
+  pages = pages.filter(p => p.pageprops?.wikibase_item && !/série de (films|jeux)|franchise|homonymie|saga/i.test(p.description || ""));
+  if (!pages.length) return { pages, ents: {} };
+  // Bon type : nature Wikidata, ou description (« péplum américain… » : un film sans le mot film)
+  const ents = await entites(pages.map(p => p.pageprops.wikibase_item), "claims", signal);
+  return { ents, pages: pages.filter(p => (ATTENDU[type].test(p.description || "") && !PAS_UNE_OEUVRE.test(p.description || ""))
+    || valeurs(ents[p.pageprops.wikibase_item], "P31").some(v => NATURES[type].includes(v.id))) };
+}
+// → { date: "2026-12-16" | "2026-12" | "2026", france: bool, source } ; null si introuvable ou douteux.
+// Lève une erreur si le service ne répond pas (à distinguer de « introuvable »).
+export async function sortieFrance(type, titre, annee, signal) {
+  if (type === "livre" || !sansPonctuation(titre)) return null;
+  const maintenant = new Date().getFullYear();
+  // Même année à un an près ; un titre pas encore sorti peut avoir été repoussé de plusieurs années
+  const bonneAnnee = an => !annee || !an || Math.abs(an - annee) <= 1 || (annee >= maintenant && an > annee);
+  if (type === "serie") {
+    const shows = (await lireJSON(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(titre)}`, signal)).map(r => r.show);
+    const an = s => +String(s.premiered || "").slice(0, 4) || null;
+    let s = shows.filter(x => sansPonctuation(x.name) === sansPonctuation(titre) && bonneAnnee(an(x)))
+      .sort((a, b) => annee ? Math.abs((an(a) || annee) - annee) - Math.abs((an(b) || annee) - annee) : 0)[0];
+    if (!s) {   // titre français (« Mercredi ») : Wikipédia → Wikidata → numéro TVmaze (P8600)
+      const { pages, ents } = await pagesExactes("serie", titre, annee, signal);
+      for (const p of pages) {
+        const id = valeurs(ents[p.pageprops.wikibase_item], "P8600")[0];
+        const x = id && await lireJSON(`https://api.tvmaze.com/shows/${encodeURIComponent(id)}`, signal);
+        if (x && bonneAnnee(an(x))) { s = x; break; }
+      }
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s?.premiered || "")) return null;
+    return { date: s.premiered, france: (s.network || s.webChannel)?.country?.code === "FR", source: "tvmaze" };
+  }
+  const { pages, ents } = await pagesExactes(type, titre, annee, signal);
+  if (!pages.length) return null;
+  const textes = await lireJSON(wikiAPI("fr", { pageids: pages.map(p => p.pageid).join("|"), prop: "revisions", rvprop: "content", rvslots: "main" }), signal);
+  const choix = pages.map(p => {
+    const texte = textes.query?.pages?.[p.pageid]?.revisions?.[0]?.slots?.main?.["*"] || "", e = ents[p.pageprops.wikibase_item];
+    const wiki = type === "jeu" ? sortieJeuWiki(texte) : sortieFilmWiki(texte, p.description), wd = sortieWikidata(e, type);
+    // La France d'abord ; à égalité, Wikipédia (plus à jour)
+    const r = wiki?.france ? { ...wiki, source: "wikipedia" } : wd?.france ? { ...wd, source: "wikidata" } : wiki ? { ...wiki, source: "wikipedia" } : wd ? { ...wd, source: "wikidata" } : null;
+    // Année d'origine de l'œuvre : une sortie française tardive (La La Land : 2016 / 2017) ne doit pas l'écarter
+    const ans = [premiereSortie(e), +(r?.date || "").slice(0, 4)].filter(Boolean);
+    return { r, ans, ecart: annee && ans.length ? Math.min(...ans.map(a => Math.abs(a - annee))) : 0 };
+  }).filter(c => c.r && (!c.ans.length || c.ans.some(bonneAnnee))).sort((a, b) => a.ecart - b.ecart);
+  if (!choix.length || (!annee && choix.length > 1)) return null;   // plusieurs œuvres du même nom et pas d'année : on ne devine pas
+  return choix[0].r;
+}
+// Bouton « À sa sortie » : jamais d'erreur, l'année de la fiche en dernier recours
+export async function dateDeSortie(type, titre, annee, signal) {
+  const r = await sortieFrance(type, titre, annee, signal).catch(() => null);
+  return r || (annee ? { date: String(annee), france: false, source: "annee" } : { date: "", france: false, source: "" });
 }
 
 // ---------- « Voir aussi » ----------

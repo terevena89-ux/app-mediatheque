@@ -1349,3 +1349,16 @@ body.tel .btn.outil.mode-jeux > .ic:first-child { display: none; }   /* téléph
    de vraies petites cartouches à côté des boîtes et disques. Une vraie photo garde ce format (montrée entière dedans). */
 .ct-switch { --w: 46%; }
 .ct-ds { --w: 60%; }
+
+/* v0.21.2 : Réglages › Dates de sortie */
+.dt-etat { margin: 14px 2px; font-size: 14px; color: var(--muted); display: flex; justify-content: space-between; gap: 10px; }
+.dt-etat.ko { color: var(--st-abandon); }
+.dt-barre { height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
+.dt-barre i { display: block; height: 100%; border-radius: 3px; background: var(--acc); transition: width .3s; }
+.dt-apres { font-weight: 600; color: var(--ink); }
+.dt-pied { position: sticky; bottom: 0; display: flex; gap: 8px; padding: 12px 0; background: var(--surface); }
+.dt-pied .btn { flex: 1; height: 44px; }
+.dt-pied .btn:disabled { opacity: .5; box-shadow: none; }
+.dt-pop { max-height: 55vh; overflow-y: auto; }
+.dt-pop .reg { text-align: left; padding: 6px 2px; }
+.dm [hidden] { display: none; }

@@ -1,5 +1,12 @@
 # Médiathèque — journal des nouveautés
 
+## v0.21.2 — 2026-12-23
+- **Date de sortie en France** dans la fiche (films, jeux, séries, courts), trouvée toute seule à l’ajout. La toucher permet de la corriger ; une date tapée à la main n’est plus jamais changée par l’appli. Livres : l’année seule.
+- **Bien meilleure recherche** : cinéma en France (sinon streaming), jeux en Europe ou dans le monde, début des séries. Plus de date américaine, de festival ou de date abandonnée. En cas de doute sur le titre : rien plutôt qu’une date fausse.
+- **Réglages › Dates de sortie** : revérifie les titres à venir, « À voir » sans date précise et sortis depuis moins de 30 jours ; liste avant → après à cocher, avec Annuler. Même vérification en silence une fois par semaine : le résultat attend dans les Réglages.
+- Listes : « 16 déc. 2026 » à la place de l’année tant que le titre n’est pas sorti. Nouveau tri **Date de sortie** (prochaines sorties d’abord).
+- Excel : colonne « Sortie ».
+
 ## v0.21.1 — 2026-12-23
 - **Notes protégées** : sur un appareil neuf ouvert sans réseau, les Notes attendent l’arrivée des vraies avant de s’ouvrir (elles pouvaient s’afficher vides, puis remplacer les vraies).
 
