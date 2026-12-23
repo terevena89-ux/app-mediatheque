@@ -1,5 +1,8 @@
 # Médiathèque — journal des nouveautés
 
+## v0.21.1 — 2026-12-23
+- **Notes protégées** : sur un appareil neuf ouvert sans réseau, les Notes attendent l’arrivée des vraies avant de s’ouvrir (elles pouvaient s’afficher vides, puis remplacer les vraies).
+
 ## v0.21.0 — 2026-12-22
 - **Un seul bouton pour chercher et ajouter** (téléphone : « loupe / + » en bas à droite ; PC : « Chercher / Ajouter » ou Ctrl K). La loupe du haut disparaît sur téléphone.
 - La fenêtre a deux onglets : **Ma collection** (par défaut) cherche dans toutes mes fiches, tous types et tous statuts, avec un filtre par type ; **Ajouter** cherche en ligne comme avant. Le texte tapé reste d'un onglet à l'autre.

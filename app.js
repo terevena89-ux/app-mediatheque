@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.21.0";
+const VERSION = "v0.21.1";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 const TYPES = [
@@ -2149,7 +2149,9 @@ ReglagesCommuns.init({
   classeEcran: "voile rc-m",
   icone: nom => ({ chevron: ic("droite"), exporter: ic("telecharger", "s"), importer: ic("envoyer", "s") })[nom] || "",
   theme: { lire: () => reglages.theme, changer: v => { changerReglage("theme", v); window.appliquerTheme(v); } },
-  notes: () => NotesIdees.ouvrir(donnees.idees, texte => { donnees.idees = texte; sauverDonnees(); }),
+  // (vraies notes pas encore reçues : ouvertes vides, elles seraient remplacées au retour du réseau)
+  notes: () => videHorsLigne ? afficherToast("Notes pas encore reçues : attends le retour du réseau", null, "", true)
+    : NotesIdees.ouvrir(donnees.idees, texte => { donnees.idees = texte; sauverDonnees(); }),
   excel: { exporter: exporterExcel, importer: () => $("fichier-import").click() },
   compte: { info: () => infoCompte, synchro: noeud(`<div class="reg"><span>Synchro</span><span class="synchro"></span></div>`),
     deconnecter: MODE_DEMO ? null : seDeconnecter },
