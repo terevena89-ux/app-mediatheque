@@ -1,5 +1,8 @@
 # Médiathèque — journal des nouveautés
 
+## v0.21.6 — 2026-12-26
+- **PC : la recherche reste ouverte** quand on ouvre une fiche : la fiche se met à droite, un autre résultat la remplace, le titre ouvert est surligné. Chaque croix ferme sa propre fenêtre, et la recherche est toujours là après « Modifier ».
+
 ## v0.21.5 — 2026-12-26
 - **Appli plus rapide** : ouvrir ou fermer une fiche, une fenêtre ou les Réglages ne redessine plus toute la liste ; seules les pages qui ont changé le sont.
 - Affiches préparées une seule fois au lieu d’être recopiées à chaque changement.

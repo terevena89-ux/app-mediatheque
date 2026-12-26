@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.21.5";
+const VERSION = "v0.21.6";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 // Ordre de départ ; trié sur place par ordonnerTypes() (Réglages › Affichage › Ordre des types)
@@ -759,7 +759,11 @@ function lireAdresse() {
   return r;
 }
 // Adresse d'une fiche en gardant la frise ouverte si on y est
-const adresseFiche = id => (lireAdresse().frise ? "frise&" : "") + "fiche=" + id;
+//   PC : « ajout » aussi (#ajout&fiche=ID) : la recherche reste ouverte à côté de la fiche, même après « Modifier »
+const adresseFiche = id => {
+  const a = lireAdresse(), duo = estPC() && (a.fenetre === "ajout" || (a.fenetre === "modifier" && ajRetour));
+  return (duo ? "ajout&" : a.frise ? "frise&" : "") + "fiche=" + id;
+};
 
 let ui = {
   type: TYPES.some(t => t.id === reglages.type) ? reglages.type : "film",
@@ -788,11 +792,16 @@ function router() {
   sortieModif = false;
   const avant = adresse;
   adresse = lireAdresse();
+  // Recherche fermée à côté d'une fiche : ses étapes restées dans l'historique ne doivent pas la rouvrir
+  if (ajFerme && adresse.fenetre === "ajout") {
+    if (adresse.fiche) location.replace("#fiche=" + adresse.fiche); else { ajFerme = false; retour(); }
+    return;
+  }
   if (avant.fiche !== adresse.fiche) { ui.vaOnglet = "proches"; ui.vaOuvert = false; }
   // Retour sur la fiche d'où on avait ouvert un titre de « Voir aussi » : la liste est rouverte
   if (vaRetour && adresse.fiche === vaRetour.id) { ui.vaOuvert = true; ui.vaOnglet = vaRetour.onglet; vaRetour = null; }
   if (!adresse.fiche) vaRetour = null;
-  if (!adresse.fiche && adresse.fenetre !== "ajout") ajRetour = null;
+  if (!adresse.fiche && adresse.fenetre !== "ajout" && adresse.fenetre !== "modifier") ajRetour = null;
   // Fenêtre « Choisir l'affiche » (2e couche, au-dessus de la fiche)
   const m = adresse.fiche && medias.get(adresse.fiche);
   if (adresse.affiche && m && affChoix?.id !== m.id) ouvrirAffiche(m);
@@ -2045,6 +2054,8 @@ function rendreFiche(opts = {}) {
   const conteneur = estPC() ? $("panneau") : $("voile");
   const saisie = conteneur.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if (opts.doux && saisie && m && ficheAffichee === m.id) return;
+  document.body.classList.toggle("duo-aj", estPC() && !!m && adresse.fenetre === "ajout");
+  if (estPC() && adresse.fenetre === "ajout") majAjout();   // statut changé dans la fiche, ligne surlignée
 
   if (!m) {
     $("panneau").hidden = $("redim-panneau").hidden = true; $("panneau").innerHTML = "";
@@ -2147,7 +2158,11 @@ function rendreFenetre(opts = {}) {
   if (opts.doux && fenetreAffichee === cle) { if (f === "reglages") majSynchro(); return; }
   const nouvelle = fenetreAffichee !== cle;
   fenetreAffichee = cle;
-  if (f === "ajout") { if (nouvelle) ouvrirAjout(); return; }
+  if (f === "ajout") {
+    if (estTel() && adresse.fiche && medias.has(adresse.fiche)) return;   // fenêtre rétrécie : la fiche prend la place
+    if (nouvelle) ouvrirAjout(); else if (!$("aj-res")) { ajRetour = aj; ouvrirAjout(); }
+    return;
+  }
   if (f === "trier") { if (nouvelle) ouvrirTri(); return; }
   if (f === "modifier") { const m = medias.get(adresse.id); if (m) ouvrirModifier(m); else retour(); return; }
   if (f === "reglages") ouvrirReglages();
@@ -2209,9 +2224,11 @@ function apresAjout() { majAjout(); majVoirAussi(); majVaDec(); rendreContenu();
 //   "ajout" = « Ajouter » : recherche en ligne + ajout à la main, un type à la fois
 let aj = null;   // { onglet, typeMien, type, texte, resultats, etat, minuteur, controle }
 let ajDepart = "mien";   // onglet à montrer à la prochaine ouverture
-function ouvrirRecherche(onglet = "mien") { ajRetour = null; ajDepart = onglet; aller("ajout"); }
+function ouvrirRecherche(onglet = "mien") { ajRetour = null; ajFerme = false; ajDepart = onglet; aller("ajout"); }
 // Retour depuis une fiche ouverte dans Ajouter : on retrouve la recherche telle quelle
 let ajRetour = null;
+let ajFerme = false;   // PC : recherche fermée alors que la fiche reste (voir router)
+const garderRecherche = () => { ajRetour = { onglet: aj.onglet, typeMien: aj.typeMien, type: aj.type, texte: aj.texte, resultats: aj.resultats, etat: aj.etat === "charge" ? "" : aj.etat }; };
 function ouvrirAjout(prerempli = "") {
   const reprise = ajRetour;
   ajRetour = null;
@@ -2231,6 +2248,10 @@ function ouvrirAjout(prerempli = "") {
   setTimeout(() => $("aj-texte")?.focus(), 60);
 }
 function majAjout() {
+  dessinerAjout();
+  if (estPC() && adresse.fiche) document.querySelectorAll("#aj-res [data-ouvrir]").forEach(l => l.classList.toggle("vue", l.dataset.ouvrir === adresse.fiche));
+}
+function dessinerAjout() {
   if (!aj || !$("aj-res")) return;   // fenêtre fermée entre-temps
   const mien = aj.onglet === "mien", choisi = mien ? aj.typeMien : aj.type;
   $("aj-titre").textContent = mien ? "Chercher" : "Ajouter";
@@ -4025,7 +4046,12 @@ document.addEventListener("click", e => {
   // Ajouter / Voir aussi : toucher un titre déjà dans ma liste ouvre sa fiche ; refermer ramène où on était
   if (d.ouvrir) {
     if (!medias.has(d.ouvrir) || adresse.fiche === d.ouvrir) return;
-    if (adresse.fenetre === "ajout" && aj) ajRetour = { onglet: aj.onglet, typeMien: aj.typeMien, type: aj.type, texte: aj.texte, resultats: aj.resultats, etat: aj.etat === "charge" ? "" : aj.etat };
+    // PC : la recherche reste à côté ; un autre résultat remplace la fiche sans remplir l'historique
+    if (adresse.fenetre === "ajout" && estPC() && el.closest("#voile")) {
+      if (adresse.fiche) location.replace("#" + adresseFiche(d.ouvrir)); else aller(adresseFiche(d.ouvrir));
+      return;
+    }
+    if (adresse.fenetre === "ajout" && aj && !adresse.fiche) garderRecherche();
     else if (adresse.fiche) vaRetour = { id: adresse.fiche, onglet: ui.vaOnglet };
     aller(adresseFiche(d.ouvrir));
     return;
@@ -4074,7 +4100,9 @@ document.addEventListener("click", e => {
 
   switch (d.action) {
     case "ajouter": ouvrirRecherche("ajout"); return;   // (page vide)
-    case "fermer": retour(); return;
+    case "fermer":
+      if (adresse.fenetre === "ajout" && adresse.fiche && estPC()) { ajFerme = true; ajRetour = null; location.replace("#fiche=" + adresse.fiche); return; }
+      retour(); return;
     case "fermer-fiche": retour(); return;
     case "frise": if (!adresse.frise) aller("frise"); return;
     case "fermer-frise": retour(); return;
@@ -4130,7 +4158,7 @@ document.addEventListener("click", e => {
       ];
       ouvrirMenu(el, choix, i => {
         const c = choix[i].id;
-        if (c === "modifier") location.replace("#modifier=" + m.id);
+        if (c === "modifier") { if (adresse.fenetre === "ajout" && aj) garderRecherche(); location.replace("#modifier=" + m.id); }
         else if (c === "saga") setTimeout(() => ouvrirRangerSaga(m), 160);
         else {
           effacerMedias([m.id]);
@@ -4609,7 +4637,7 @@ document.addEventListener("keydown", e => {
   }
   if (/INPUT|TEXTAREA|SELECT/.test(t.tagName)) return;
   // PC : flèches haut / bas = fiche précédente / suivante (plus de note au clavier : trop facile à toucher par erreur)
-  if (estPC() && adresse.fiche && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+  if (estPC() && adresse.fiche && adresse.fenetre !== "ajout" && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
     const liste = contenuPage(ui.page).tous;
     const i = liste.findIndex(x => x.id === adresse.fiche);
     const n = liste[i + (e.key === "ArrowDown" ? 1 : -1)];
