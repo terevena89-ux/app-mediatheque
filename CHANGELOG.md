@@ -1,5 +1,8 @@
 # Médiathèque — journal des nouveautés
 
+## v0.21.4 — 2026-12-26
+- Corrigé : l’appli ne s’ouvrait plus sans réseau après la mise à jour d’une autre appli. Chacune ne supprime plus que ses propres anciennes copies.
+
 ## v0.21.3 — 2026-12-26
 - **« Abandonné » devient « / Découvert »** (en ocre) : pour ce que je connais sans l’avoir fait en entier (essayé, let’s play, étudié…). Les fiches gardent leur classement ; les anciens Excel restent importables. Le « / » est aussi dans les boutons d’ajout.
 - **Ordre des types** : Films, Séries, Jeux, Livres. Réglages › Affichage › Ordre des types pour le changer en glissant (réglage propre à chaque appareil).

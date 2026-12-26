@@ -4,7 +4,7 @@
 // même sans réseau. (Les données, elles, sont gérées par Firebase.)
 // À CHAQUE NOUVELLE VERSION : changer le numéro ci-dessous.
 // =========================================================
-const CACHE = "mediatheque-v0.21.3";
+const CACHE = "mediatheque-v0.21.4";
 const LIBS = "mediatheque-libs-v1";
 
 // Fichiers de l'appli à garder dès l'installation
@@ -43,7 +43,8 @@ self.addEventListener("install", e => {
 self.addEventListener("activate", e => {
   e.waitUntil(
     caches.keys()
-      .then(noms => Promise.all(noms.filter(n => n !== CACHE && n !== LIBS).map(n => caches.delete(n))))
+      // Caches shared by all my apps (same github.io origin): only delete our own prefix, else the others die offline
+      .then(noms => Promise.all(noms.filter(n => n.startsWith("mediatheque-") && n !== CACHE && n !== LIBS).map(n => caches.delete(n))))
       .then(() => self.clients.claim())
   );
 });
