@@ -1,5 +1,10 @@
 # Médiathèque — journal des nouveautés
 
+## v0.21.5 — 2026-12-26
+- **Appli plus rapide** : ouvrir ou fermer une fiche, une fenêtre ou les Réglages ne redessine plus toute la liste ; seules les pages qui ont changé le sont.
+- Affiches préparées une seule fois au lieu d’être recopiées à chaque changement.
+- Synchro : seules les fiches modifiées sont relues, et un simple accusé de réception ne redessine plus rien.
+
 ## v0.21.4 — 2026-12-26
 - Corrigé : l’appli ne s’ouvrait plus sans réseau après la mise à jour d’une autre appli. Chacune ne supprime plus que ses propres anciennes copies.
 

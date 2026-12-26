@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.21.4";
+const VERSION = "v0.21.5";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 // Ordre de départ ; trié sur place par ordonnerTypes() (Réglages › Affichage › Ordre des types)
@@ -442,6 +442,22 @@ const dernierPassage = m => m.passages[m.passages.length - 1] || "";
 function teinte(t) { let h = 0; for (const c of String(t)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
 const degrade = t => { const h = teinte(t); return `linear-gradient(170deg,hsl(${h} 30% 56%),hsl(${(h + 30) % 360} 28% 36%))`; };
 const initiale = t => (String(t).replace(/^(le |la |les |l'|the )/i, "").match(/[\p{L}\p{N}]/u) || ["?"])[0].toUpperCase();
+// Perf : data: (~20 Ko) → adresse blob: courte, créée une fois. Sinon chaque redessin recolle des Mo d'images dans le HTML.
+// Affichage seulement : les données, l'Excel et la synchro gardent le data:.
+const adressesImages = new Map();
+function adresseImage(src) {
+  if (!src || !src.startsWith("data:")) return src;
+  let u = adressesImages.get(src);
+  if (!u) {
+    try {
+      const k = src.indexOf(","), brut = atob(src.slice(k + 1)), o = new Uint8Array(brut.length);
+      for (let i = 0; i < brut.length; i++) o[i] = brut.charCodeAt(i);
+      u = URL.createObjectURL(new Blob([o], { type: src.slice(5, src.indexOf(";")) }));
+    } catch (e) { u = src; }
+    adressesImages.set(src, u);
+  }
+  return u;
+}
 // Affiche d'une fiche (copie gardée, sinon adresse web, sinon couleur + initiale).
 // hd = grande affiche (fiche) : on prend l'image du site, plus nette, et la copie gardée
 // sert de secours (hors ligne, ou si le site a changé l'adresse).
@@ -452,7 +468,7 @@ function vignette(m, classe = "", hd = false, cartouche = false, dessus = "") {
   const perso = forme && (m.imgs?.[mode]?.miniature || m.imgs?.[mode]?.image);   // image choisie pour ce mode
   // Jeux (v0.16) : plus d'affiche à part, l'image d'un jeu c'est sa boîte (jeu PC : l'affiche sert de boîte)
   const boite = m.type === "jeu" && !perso && (hd ? m.imgs?.boite?.image || m.imgs?.boite?.miniature : m.imgs?.boite?.miniature || m.imgs?.boite?.image);
-  const src = perso || boite || (hd && m.image ? m.image : (m.miniature || m.image));
+  const src = adresseImage(perso || boite || (hd && m.image ? m.image : (m.miniature || m.image)));
   // id lu dans data-sid (échappé) et jamais collé dans le code du onerror (audit A4)
   const secours = hd && m.image && m.miniature && m.id ? "secoursImage(this,this.dataset.sid)" : "this.remove()";
   const dedans = `<b>${echapper(initiale(m.titre))}</b>${src ? `<img referrerpolicy="no-referrer" src="${echapper(src)}" data-sid="${echapper(m.id)}" alt="" loading="lazy" decoding="async" onerror="${secours}">` : ""}`;
@@ -508,7 +524,8 @@ window.formeCadre = img => {
 };
 window.secoursImage = (img, id) => {
   const m = medias.get(id);
-  if (m?.miniature && img.src !== m.miniature) img.src = m.miniature; else img.remove();
+  const mini = adresseImage(m?.miniature);
+  if (mini && img.src !== mini) img.src = mini; else img.remove();
 };
 
 // Relief des cartouches (mosaïque) : à la souris, la cartouche survolée penche vers le pointeur ;
@@ -639,6 +656,7 @@ function demarrerFirebase() {
 
     onSnapshot(refDonnees(), { includeMetadataChanges: true }, snap => {
       metaDonnees = snap.metadata; majSynchro();
+      const avant = chargeDonnees ? JSON.stringify(donnees) : "";
       if (!snap.exists()) {
         // Première utilisation : on crée les réglages de départ (seulement si la réponse
         // vient du serveur, pour ne jamais écraser mes données en étant hors ligne)
@@ -660,12 +678,15 @@ function demarrerFirebase() {
         if (!snap.data().supportsJeux && !snap.metadata.fromCache) sauverDonnees();   // nouvelle liste de supports enregistrée une fois
       }
       chargeDonnees = true;
-      rafraichir();
+      if (JSON.stringify(donnees) !== avant) rafraichir();   // simple accusé de réception : rien à redessiner
     }, erreurLecture);
     onSnapshot(collection(db, "users", uid, NOM_APPLI, "donnees", "medias"), { includeMetadataChanges: true }, snap => {
       metaMedias = snap.metadata; majSynchro();
       if (snap.empty && snap.metadata.fromCache && !chargeMedias && navigator.onLine) return;   // hors ligne : appli vide plutôt qu'attente
-      medias = new Map(snap.docs.map(d => [d.id, normaliser(d.id, d.data())]));
+      // Perf : seules les fiches changées sont relues ; accusé de réception seul = rien à redessiner
+      const changees = new Set(snap.docChanges().map(c => c.doc.id));
+      if (chargeMedias && !changees.size) return;
+      medias = new Map(snap.docs.map(d => [d.id, medias.has(d.id) && !changees.has(d.id) ? medias.get(d.id) : normaliser(d.id, d.data())]));
       chargeMedias = true;
       rafraichir();
     }, erreurLecture);
@@ -864,9 +885,9 @@ const rangSupport = m => { if (!m.support) return 1e4; const i = donnees.support
 const triChoisi = () => reglages.tris[ui.type] || reglages.triDefaut || "ajout";   // Réglages › Tri par défaut
 // Le tri choisi pour ce type ; la page En cours (1) ne se range pas par note (pas encore fini) : ajout récent à la place
 const triDe = page => { const t = triChoisi(); return t === "note" && page === 1 ? "ajout" : t; };
+const fr = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
 function trier(liste, page = null) {
   const tri = triDe(page);
-  const fr = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
   const f = {
     ajout: (a, b) => b.cree - a.cree,
     titre: (a, b) => fr.compare(a.titre, b.titre),
@@ -963,12 +984,12 @@ const marque = m => (m.type === "jeu" && m.infini) ? `<span class="rev">∞ infi
 function ligneHTML(m, pale, opts = {}) {
   const saisons = suiviSaisons(m) ? `${bandeauHTML(m)}<span class="bande-txt">${echapper(resumeSaisons(m))}</span>` : "";
   const droite = opts.statut && m.statut !== "fini" ? `<span class="pastille-st-mini" style="--c:var(--st-${m.statut})">${nomStatut(m.statut, m.type)}</span>` : `${m.coeur ? ic("coeur", "coeur") : ""}${etoiles(m.note)}`;
-  return `<button class="it ${pale ? "pale" : ""} ${adresse.fiche === m.id ? "sel" : ""}" data-fiche="${m.id}">${jaquette(m)}
+  return `<button class="it ${pale ? "pale" : ""}" data-fiche="${m.id}">${jaquette(m)}
     <span class="it-txt"><span class="it-ti">${echapper(m.titre)}${marque(m)}</span><span class="it-me">${meta(m)}</span>${saisons}</span>
     <span class="it-rt">${rubanHTML(m, opts.page)}${droite}</span></button>`;
 }
 function carteHTML(m, pale) {
-  return `<button class="mc ${pale ? "pale" : ""} ${adresse.fiche === m.id ? "sel" : ""}" data-fiche="${m.id}">${jaquette(m, "grand", `${m.coeur ? `<span class="mc-coeur">${ic("coeur")}</span>` : ""}${(m.type === "jeu" && m.infini) ? `<span class="mc-rev">∞</span>` : m.revoir ? `<span class="mc-rev">${echapper(MOTS[m.type].revoir.replace("À ", ""))}</span>` : ""}`)}
+  return `<button class="mc ${pale ? "pale" : ""}" data-fiche="${m.id}">${jaquette(m, "grand", `${m.coeur ? `<span class="mc-coeur">${ic("coeur")}</span>` : ""}${(m.type === "jeu" && m.infini) ? `<span class="mc-rev">∞</span>` : m.revoir ? `<span class="mc-rev">${echapper(MOTS[m.type].revoir.replace("À ", ""))}</span>` : ""}`)}
     ${suiviSaisons(m) ? bandeauHTML(m) : ""}<span class="mc-ti">${echapper(m.titre)}</span>${etoiles(m.note)}</button>`;
 }
 // « Étape » d'une fiche selon le tri choisi : les listes sont coupées en paquets (★★★★★, 2019, M…)
@@ -1072,13 +1093,13 @@ function rubanHTML(m, page) {
 }
 function ligneSaisonHTML(m, s) {
   const v = { titre: m.titre, image: s.image || m.image, miniature: s.image ? "" : m.miniature };
-  return `<button class="it ${s.statut === "arrete" ? "pale" : ""}" data-fiche="${m.id}">${vignette(v)}
+  return `<button class="it une-saison ${s.statut === "arrete" ? "pale" : ""}" data-fiche="${m.id}">${vignette(v)}
     <span class="it-txt"><span class="it-ti">${echapper(m.titre)} <b class="num-s">S${s.n}</b></span><span class="it-me">Saison ${s.n} · ${NOMS_SAISON[s.statut]}</span></span>
     <span class="it-rt">${etoiles(s.note)}</span></button>`;
 }
 function carteSaisonHTML(m, s) {
   const v = { titre: m.titre, image: s.image || m.image, miniature: s.image ? "" : m.miniature };
-  return `<button class="mc ${s.statut === "arrete" ? "pale" : ""}" data-fiche="${m.id}">${vignette(v, "grand")}<span class="mc-s">S${s.n}</span>
+  return `<button class="mc une-saison ${s.statut === "arrete" ? "pale" : ""}" data-fiche="${m.id}">${vignette(v, "grand")}<span class="mc-s">S${s.n}</span>
     <span class="mc-ti">${echapper(m.titre)}</span>${etoiles(s.note)}</button>`;
 }
 
@@ -1223,13 +1244,34 @@ function rendreContenu() {
   const defil = {};
   document.querySelectorAll("#contenu .page").forEach(p => { defil[p.dataset.pageNum] = p.scrollTop; });
   pageValide();
-  const vis = pagesDe(ui.type);
-  $("contenu").innerHTML = `<div class="piste" id="piste" style="width:${vis.length * 100}%;transform:translateX(${-vis.indexOf(ui.page) * 100 / vis.length}%)">${vis.map(i =>
-    `<div class="page" data-page-num="${i}" style="width:${100 / vis.length}%">${pageHTML(i)}</div>`).join("")}</div>
+  const vis = pagesDe(ui.type), pages = vis.map(pageHTML), decalage = `translateX(${-vis.indexOf(ui.page) * 100 / vis.length}%)`;
+  // Perf : mêmes pages déjà à l'écran → on ne remplace que celles dont le HTML a changé (_html = dernier HTML posé)
+  const piste = $("piste");
+  if (piste && [...piste.children].map(p => p.dataset.pageNum).join() === vis.join()) {
+    [...piste.children].forEach((p, k) => {
+      if (p._html === pages[k]) return;
+      p.innerHTML = p._html = pages[k];
+      if (defil[vis[k]]) p.scrollTop = defil[vis[k]];
+    });
+    // (page changée sans allerPage : on se cale sans glisser)
+    if (piste._page !== ui.page) { piste.style.transition = "none"; piste.style.transform = decalage; piste._page = ui.page; }
+    marquerSel(); majDefil();
+    return;
+  }
+  $("contenu").innerHTML = `<div class="piste" id="piste" style="width:${vis.length * 100}%;transform:${decalage}">${vis.map((i, k) =>
+    `<div class="page" data-page-num="${i}" style="width:${100 / vis.length}%">${pages[k]}</div>`).join("")}</div>
     <div class="defil" id="defil" hidden><i class="defil-poignee"></i><span class="defil-bulle"></span></div>`;
-  document.querySelectorAll("#contenu .page").forEach(p => { if (defil[p.dataset.pageNum]) p.scrollTop = defil[p.dataset.pageNum]; });
-  majDefil();
+  $("piste")._page = ui.page;
+  document.querySelectorAll("#contenu .page").forEach((p, k) => { p._html = pages[k]; if (defil[p.dataset.pageNum]) p.scrollTop = defil[p.dataset.pageNum]; });
+  marquerSel(); majDefil();
 }
+// Fiche ouverte surlignée : hors du HTML des pages, sinon ouvrir une fiche les ferait toutes redessiner
+function marquerSel() {
+  document.querySelectorAll("#piste .sel").forEach(e => e.classList.remove("sel"));
+  if (adresse.fiche) document.querySelectorAll(`#piste [data-fiche="${CSS.escape(adresse.fiche)}"]:not(.une-saison)`).forEach(e => e.classList.add("sel"));
+}
+// Retour du réseau : les affiches qui avaient échoué (img retirée) sont retentées
+addEventListener("online", () => { if (!$("piste")) return; [...$("piste").children].forEach(p => { p._html = null; }); rendreContenu(); });
 
 // --- Onglets du bas (téléphone) ---
 function rendreOnglets() {
@@ -1319,7 +1361,7 @@ function ficheHTML(m) {
   const mots = MOTS[m.type];
   // À voir / en réserve : pas encore vu, donc ni note ni dates (l'avis reste, pour noter une envie)
   const pasEncoreVu = m.statut === "avoir" || m.statut === "reserve";
-  const src = m.miniature || m.image;
+  const src = adresseImage(m.miniature || m.image);
   const supports = [...new Set([...donnees.supports, m.support].filter(Boolean))];
   const tousTags = [...new Set([...medias.values()].flatMap(x => x.tags))].sort((a, b) => a.localeCompare(b, "fr"));
   const s = m.saisons;
@@ -3628,6 +3670,7 @@ function allerPage(n, { glisse = false } = {}) {
   if (vueActuelle() === "tab") { rendreEntete(); rendreTableau(); return; }
   const piste = $("piste"), pos = vis.indexOf(n);
   if (piste) {
+    piste._page = n;
     piste.style.transition = animOK() ? `transform .42s ${DOUX}` : "none";
     piste.style.transform = `translateX(${-pos * 100 / vis.length}%)`;
   }

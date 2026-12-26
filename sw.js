@@ -4,7 +4,7 @@
 // même sans réseau. (Les données, elles, sont gérées par Firebase.)
 // À CHAQUE NOUVELLE VERSION : changer le numéro ci-dessous.
 // =========================================================
-const CACHE = "mediatheque-v0.21.4";
+const CACHE = "mediatheque-v0.21.5";
 const LIBS = "mediatheque-libs-v1";
 
 // Fichiers de l'appli à garder dès l'installation
