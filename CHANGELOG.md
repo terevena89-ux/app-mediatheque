@@ -1,5 +1,12 @@
 # Médiathèque — journal des nouveautés
 
+## v0.21.7 — 2026-12-26
+- **Date de sortie fixe** : dans la fiche, un simple texte (l'année si la date précise manque). Plus de bouton, de recherche en ligne ni de mention grise.
+- **Modifier** : case « Sortie » pour corriger la date à la main ; elle n'est alors plus jamais changée par l'appli.
+- « À sa sortie » prend directement la date de la fiche.
+- **Réglages › Dates de sortie** : la recherche ne part plus en ouvrant l'écran, seulement avec un bouton ; « Tout cocher / Tout décocher ».
+- **Vérifier toutes les fiches** (bouton provisoire, seulement dans cette version) : cherche les dates manquantes ou fausses de toute la collection ; reprend où il en était si l'appli est fermée.
+
 ## v0.21.6 — 2026-12-26
 - **PC : la recherche reste ouverte** quand on ouvre une fiche : la fiche se met à droite, un autre résultat la remplace, le titre ouvert est surligné. Chaque croix ferme sa propre fenêtre, et la recherche est toujours là après « Modifier ».
 

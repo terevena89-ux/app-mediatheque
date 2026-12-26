@@ -1371,3 +1371,10 @@ body.tel .btn.outil.mode-jeux > .ic:first-child { display: none; }   /* téléph
 /* PC : fiche ouverte depuis la recherche : la fenêtre se décale, la fiche reste dans son panneau (zoom de #appli compris) */
 body.duo-aj #voile { right: calc(var(--larg-panneau, 340px) * var(--zt, 1.1)); }
 body.pc .aj-r.vue { background: var(--sunk); box-shadow: inset 3px 0 0 var(--acc); padding-left: 10px; }
+
+/* Modifier : Sortie + créateur sur une ligne ; Réglages › Dates de sortie */
+.mo-l2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.mo-l2 input { width: 100%; }
+.mo-l2.sans-sortie { grid-template-columns: minmax(0, 1fr); }
+.sans-sortie .mo-sor { display: none; }
+.dt-tout { width: 100%; margin-bottom: 8px; }

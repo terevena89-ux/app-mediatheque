@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.21.6";
+const VERSION = "v0.21.7";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 // Ordre de départ ; trié sur place par ordonnerTypes() (Réglages › Affichage › Ordre des types)
@@ -578,6 +578,7 @@ const ecrireMedia = m => ecrireMedias([m]);
 // Dates de sortie : on n'envoie QUE ces champs (jamais la fiche entière) : un appareil en retard
 // n'écrase pas une note ou un statut changé ailleurs. liste = [{ id, champs }]
 function ecrireSorties(liste) {
+  const envois = [];
   for (const { id, champs } of liste) {
     const m = medias.get(id);
     if (!m) continue;
@@ -585,9 +586,18 @@ function ecrireSorties(liste) {
     // L'année suit seulement une sortie à venir (La La Land reste « 2016 », sorti en 2017 en France)
     if (c.annee === undefined && c.sortie && (!m.annee || finBout(c.sortie) > jourActuel())) c.annee = +c.sortie.slice(0, 4);
     Object.assign(m, c);
-    if (!MODE_DEMO) updateDoc(refMedia(id), { ...c, maj: serverTimestamp() }).catch(e => { if (e.code !== "not-found") erreurEcriture(e); });   // (supprimée ailleurs : rien à faire)
+    envois.push([id, c]);
   }
-  if (MODE_DEMO) sauverDemo();
+  if (MODE_DEMO) { sauverDemo(); return; }
+  const un = ([id, c]) => updateDoc(refMedia(id), { ...c, maj: serverTimestamp() }).catch(e => { if (e.code !== "not-found") erreurEcriture(e); });   // (supprimée ailleurs : rien à faire)
+  // Par lots (sinon un redessin par fiche) ; une seule fiche supprimée ailleurs fait échouer tout le lot → une par une
+  for (let i = 0; i < envois.length; i += 300) {
+    const bout = envois.slice(i, i + 300);
+    if (bout.length === 1) { un(bout[0]); continue; }
+    const lot = writeBatch(db);
+    bout.forEach(([id, c]) => lot.update(refMedia(id), { ...c, maj: serverTimestamp() }));
+    lot.commit().catch(e => { if (e.code === "not-found") bout.forEach(un); else erreurEcriture(e); });
+  }
 }
 // Import / annulation d'import : lots attendus un par un (50 fiches, miniatures comprises < 10 Mo).
 // Une erreur lève une exception AVANT toute suppression : on ne perd jamais de fiche (audit B1).
@@ -1408,8 +1418,7 @@ function ficheHTML(m) {
       ${pasEncoreVu ? "" : `<div class="bloc"><span class="k">Note</span><span class="v note">${[1, 2, 3, 4, 5].map(i => `<button class="et ${i <= m.note ? "on" : ""}" data-note="${i}" aria-label="${i} étoile${i > 1 ? "s" : ""}">★</button>`).join("")}
         <button class="et-q ${m.notePlusTard ? "on" : ""}" data-action="note-plustard" aria-pressed="${m.notePlusTard}" title="Je noterai plus tard" aria-label="Je noterai plus tard">?</button>
         <button class="coeur-btn b-coeur ${m.coeur ? "on" : ""}" data-action="coeur" aria-label="Coup de cœur">${ic("coeur")}</button></span></div>`}
-      ${m.type === "livre" ? "" : `<div class="bloc"><span class="k">Sortie</span><span class="v"><button class="chip ${m.sortie ? "date" : "plus"}" data-action="sortie">${m.sortie ? echapper(texteBout(lireBout(m.sortie), false)) : "+ Ajouter"}</button>${
-        m.sortie && (m.sortieMain || !m.sortieFr) ? `<small class="petit-gris">${m.sortieMain ? "à la main" : horsFrance(m.type)}</small>` : ""}</span></div>`}
+      ${m.type === "livre" || !(m.sortie || m.annee) ? "" : `<div class="bloc"><span class="k">Sortie</span><span class="v">${m.sortie ? texteBout(lireBout(m.sortie), false) : m.annee}</span></div>`}
       ${saisons}
       ${pasEncoreVu ? "" : `<div class="bloc"><span class="k">${mots.passage}</span><span class="v passages">${passages}<button class="chip plus" data-action="ajout-passage">+ Ajouter</button></span></div>`}
       ${m.type !== "jeu" ? "" : `<div class="bloc"><span class="k">Support</span><span class="v"><select data-champ="support" aria-label="Support">
@@ -1564,7 +1573,7 @@ function clicPeriode(el, d) {
   if (d.perRapide === "enfance") { validerPeriode(ou, ENFANCE); return; }
   if (d.perRapide === "ado") { validerPeriode(ou, ADO); return; }
   if (d.perRapide === "recent") { ouvrirRecemment({ type: mediaPer(ou)?.type, mode: e.ouvert ? "debut" : "fin", ajouter: date => validerPeriode(ou, date) }); return; }
-  if (d.perRapide === "sortie") { const m = mediaPer(ou); if (m) ouvrirSortie(m, date => validerPeriode(ou, date)); return; }
+  if (d.perRapide === "sortie") { const m = mediaPer(ou); if (m?.sortie?.length > 4) validerPeriode(ou, m.sortie); else if (m) ouvrirSortie(m, date => validerPeriode(ou, date)); return; }
   const anAvant = e.an;
   e.texte = "";
   if (d.perAn) e.an = +d.perAn;
@@ -1725,18 +1734,6 @@ function ouvrirRecemment({ type, mode = "fin", ajouter, plusTot = null, siAnnule
 
 const horsFrance = type => type === "serie" ? "pays d'origine" : "hors France";
 const memoSortie = m => ({ sortie: m.sortie, sortieFr: m.sortieFr, sortieMain: m.sortieMain, annee: m.annee });
-// Fiche › Sortie : corriger la date. Date trouvée en ligne = suivie par la mise à jour ; date tapée = plus jamais touchée
-function modifierSortie(m) {
-  ouvrirSortie(m, (v, trouvee) => {
-    const x = medias.get(m.id);
-    if (!x || (v === x.sortie && !trouvee)) return;
-    const avant = memoSortie(x);
-    ecrireSorties([{ id: m.id, champs: { sortie: v, sortieFr: !!v && (trouvee ? trouvee.france : true), sortieMain: !!v && !trouvee } }]);
-    const redessiner = () => { rendreFiche({ doux: true }); rendreContenu(); };
-    redessiner();
-    afficherToast(v ? `Sortie : ${texteBout(lireBout(v), false)}` : "Date de sortie enlevée", () => { ecrireSorties([{ id: m.id, champs: avant }]); redessiner(); });
-  }, true);
-}
 // Fiche tout juste ajoutée : sa date de sortie arrive après, sans bloquer
 function chercherSortie({ id, type, titre, annee, sortie }) {
   if (type === "livre" || sortie || !navigator.onLine) return;
@@ -1752,31 +1749,44 @@ function chercherSortie({ id, type, titre, annee, sortie }) {
 // Rien ne change sans validation. Une fois par semaine, même recherche en silence : le résultat attend dans Réglages.
 // Gardé par appareil : dernier = jour de la dernière vérification complète ; liste = changements à valider ; refus = dates refusées
 const CLE_DATES = "mediatheque-dates";
-let memDates = { dernier: "", liste: [], refus: {} };
+// tout = « Vérifier toutes les fiches » commencé : { faits, introuvables } (ids), pour reprendre
+let memDates = { dernier: "", liste: [], refus: {}, tout: null };
 try { Object.assign(memDates, JSON.parse(localStorage.getItem(CLE_DATES)) || {}); } catch (e) { /* on repart de zéro */ }
 const sauverDates = () => { try { localStorage.setItem(CLE_DATES, JSON.stringify(memDates)); } catch (e) { /* stockage bloqué */ } };
 let verif = null;        // vérification en cours : { fait, total }
 let bilanDates = null;   // dernière vérification : { introuvables: [id], arret: "reseau" | "service" | "", rates }
 const jourMoins = n => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${deuxChiffres(d.getMonth() + 1)}-${deuxChiffres(d.getDate())}`; };
 // À vérifier : à venir, sorti depuis moins de 30 jours (report de dernière minute), ou « À voir » récent sans date précise
+const datable = m => m.type !== "livre" && !m.aVerifier && !m.sortieMain;
+// Provisoire : bouton « Vérifier toutes les fiches », visible dans cette version seulement (à supprimer du code ensuite)
+const VERIF_TOUT = VERSION === "v0.21.7";
 function aRevoirDate(m) {
-  if (m.type === "livre" || m.aVerifier || m.sortieMain) return false;
+  if (!datable(m)) return false;
   if (m.sortie.length > 4) return finBout(m.sortie) >= jourMoins(30);
   return (m.statut === "avoir" || m.statut === "reserve") && +(m.sortie || m.annee || 0) >= new Date().getFullYear();
 }
 // Vaut la peine d'être proposé ? (pas une date moins précise que la mienne, ni une date étrangère à la place d'une française)
 const dateDiffere = (m, r) => r.date !== m.sortie && !(m.sortie && m.sortie.startsWith(r.date)) && !(m.sortie.length > 4 && m.sortieFr && !r.france)
   && !(r.date.length === 4 && !m.sortie && +r.date === m.annee);
-const datesEnAttente = () => memDates.liste.filter(x => { const m = medias.get(x.id); return m && aRevoirDate(m) && dateDiffere(m, x); });
+const datesEnAttente = () => memDates.liste.filter(x => { const m = medias.get(x.id); return m && (x.tout ? datable(m) : aRevoirDate(m)) && dateDiffere(m, x); });
 const donneesFraiches = () => navigator.onLine && (MODE_DEMO || (metaMedias && !metaMedias.fromCache));
-async function verifierDates() {
+async function verifierDates(tout = false) {
   if (verif) return;
   bilanDates = null;
   if (!donneesFraiches()) { bilanDates = { introuvables: [], arret: "reseau", rates: 0 }; majDates(); return; }
-  const ids = [...medias.values()].filter(aRevoirDate).map(m => m.id), faits = new Set(), trouves = [], bilan = { introuvables: [], arret: "", rates: 0 };
+  const garde = tout ? datable : aRevoirDate, deja = new Set(tout ? memDates.tout?.faits : []);
+  const ids = [...medias.values()].filter(m => garde(m) && !deja.has(m.id)).map(m => m.id), total = ids.length + deja.size;
+  const faits = new Set(), trouves = [], bilan = { introuvables: tout ? [...memDates.tout?.introuvables || []] : [], arret: "", rates: 0 };
   let k = 0, suite = 0;
-  verif = { fait: 0, total: ids.length };
+  verif = { fait: deja.size, total };
   majDates();
+  // Pas vérifiés cette fois (panne, appli fermée) : on garde ce qui avait été trouvé avant
+  const anciens = memDates.liste;
+  const garder = () => {
+    memDates.liste = [...trouves, ...anciens.filter(x => !faits.has(x.id))];
+    if (tout) memDates.tout = { faits: [...deja, ...faits], introuvables: bilan.introuvables };
+    sauverDates();
+  };
   const equipe = async () => {
     while (k < ids.length && !bilan.arret) {
       const m = medias.get(ids[k++]);
@@ -1786,9 +1796,9 @@ async function verifierDates() {
           const r = await sortieFrance(m.type, titre, m.annee), x = medias.get(id);
           suite = 0;
           faits.add(id);
-          if (x && x.titre === titre && aRevoirDate(x)) {
-            if (!r) bilan.introuvables.push(id);
-            else if (dateDiffere(x, r)) trouves.push({ id, date: r.date, france: r.france, coche: memDates.refus[id] !== r.date });
+          if (x && x.titre === titre && garde(x)) {
+            if (!r) { if (!tout || x.sortie.length <= 4) bilan.introuvables.push(id); }
+            else if (dateDiffere(x, r)) trouves.push({ id, date: r.date, france: r.france, coche: memDates.refus[id] !== r.date, ...(tout && { tout }) });
           }
         } catch (e) {
           bilan.rates++;
@@ -1796,15 +1806,18 @@ async function verifierDates() {
         }
       }
       verif.fait++;
+      if (tout && faits.size % 10 === 0) garder();
       majDates();
       await new Promise(f => setTimeout(f, 150));   // sans surcharger les sites
     }
   };
   await Promise.all([equipe(), equipe()]);   // deux à la fois
-  // Pas vérifiés cette fois (panne) : on garde ce qui avait été trouvé avant
-  memDates.liste = [...trouves, ...memDates.liste.filter(x => !faits.has(x.id))];
-  if (!bilan.arret) memDates.dernier = jourActuel();
-  sauverDates();
+  garder();
+  if (!bilan.arret) {
+    memDates.dernier = jourActuel();
+    if (tout && !bilan.rates) memDates.tout = null;   // terminé
+    sauverDates();
+  }
   verif = null; bilanDates = bilan;
   majDates();
 }
@@ -1816,7 +1829,7 @@ function ouvrirDates() {
   ouvrirVoile("dates", estPC() ? "centre" : "plein", `<div class="fenetre regl dates-regl" role="dialog" aria-label="Dates de sortie">
     <div class="fhd"><button class="btn-icone" data-action="fermer" aria-label="Retour">${ic("retour")}</button><h2>Dates de sortie</h2></div>
     <div id="dates-corps"></div></div>`);
-  if (!verif && !datesEnAttente().some(x => x.coche)) verifierDates(); else majDates();
+  majDates();
 }
 // Redessine l'écran s'il est ouvert (pendant la recherche : seulement la barre)
 function majDates() {
@@ -1832,11 +1845,13 @@ function majDates() {
   const liste = datesEnAttente().sort((a, b) => a.date.localeCompare(b.date) || cle(a).localeCompare(cle(b))), n = liste.filter(x => x.coche).length, b = bilanDates;
   const texte = d => texteBout(lireBout(d), true);
   const panne = b?.arret === "reseau" ? "Pas de réseau : vérification pas terminée." : b?.arret ? "Le service de recherche ne répond pas : réessaie plus tard." : b?.rates ? `${b.rates} titre${b.rates > 1 ? "s" : ""} sans réponse : réessaie plus tard.` : "";
-  z.innerHTML = `${panne ? `<p class="dt-etat ko">${panne}</p>` : liste.length ? "" : `<p class="dt-etat">Toutes les dates sont à jour.</p>`}
+  z.innerHTML = `${panne ? `<p class="dt-etat ko">${panne}</p>` : liste.length ? "" : `<p class="dt-etat">${b ? "Rien à changer." : memDates.dernier ? `Dernière vérification : ${texte(memDates.dernier)}` : "Pas encore vérifié."}</p>`}
+    ${liste.length > 1 ? `<button class="btn dt-tout" data-action="dates-cocher">${n === liste.length ? "Tout décocher" : "Tout cocher"}</button>` : ""}
     ${liste.length ? `<div class="groupe">${liste.map(x => { const m = medias.get(x.id), avant = m.sortie || (m.annee ? String(m.annee) : "");
       return `<button class="reg as-l ${x.coche ? "on" : ""}" data-date-coche="${m.id}" role="checkbox" aria-checked="${!!x.coche}"><span class="as-case">${ic("ok", "s")}</span>${vignette(m)}
         <span class="sr-t">${echapper(m.titre)}<small class="petit-gris">${avant ? texte(avant) : "sans date"} → <b class="dt-apres">${texte(x.date)}</b>${x.france ? "" : ` · ${horsFrance(m.type)}`}</small></span></button>`; }).join("")}</div>` : ""}
     ${b?.introuvables.length ? `<button class="btn sg-bouton" data-action="dates-introuvables">${b.introuvables.length} introuvable${b.introuvables.length > 1 ? "s" : ""}…</button>` : ""}
+    ${VERIF_TOUT ? `<button class="btn sg-bouton" data-action="dates-tout">${memDates.tout ? `Reprendre toutes les fiches (${memDates.tout.faits.length} faites)` : "Vérifier toutes les fiches"}</button>` : ""}
     <div class="dt-pied"><button class="btn" data-action="dates-verifier">${ic("rejouer", "s")}Revérifier</button>${liste.length ? `<button class="btn pri" data-action="dates-appliquer" ${n ? "" : "disabled"}>Changer ${nbDates(n)}</button>` : ""}</div>`;
 }
 function appliquerDates() {
@@ -1857,21 +1872,18 @@ function montrerIntrouvables() {
 }
 
 // --- « À sa sortie » : la date trouvée en ligne, à vérifier / corriger avant de l'ajouter ---
-// fiche = true : modifie la date de sortie de la fiche (case vide permise) ; ajouter(date, trouvée en ligne ou null)
-function ouvrirSortie(m, ajouter, fiche = false) {
+// (seulement si la fiche n'a pas de date précise)
+function ouvrirSortie(m, ajouter) {
   const html = `${tetePop("Date de sortie")}
     <p class="sor-info" id="sor-info">Recherche…</p>
     <input class="dm-champ sor-champ" id="sor-champ" type="text" placeholder="ex. 28 février 2024, mars 2024…" autocomplete="off" enterkeyhint="done" aria-label="Date de sortie">
     <p class="sor-lu" id="sor-lu"></p>
-    <button class="btn sor-google" data-sor="utiliser" id="sor-utiliser" hidden></button>
     <button class="btn sor-google" data-sor="google">${ic("cherche", "s")}Vérifier sur Google</button>
-    <div class="dm-btns"><button class="btn" data-pop-fermer>Annuler</button><button class="btn pri" data-sor="ok">${fiche ? "Enregistrer" : "Ajouter"}</button></div>`;
-  let trouvee = null;
+    <div class="dm-btns"><button class="btn" data-pop-fermer>Annuler</button><button class="btn pri" data-sor="ok">Ajouter</button></div>`;
   const p = ouvrirPop(html, {
     classe: "pop-sortie", titre: "Date de sortie",
     local: b => {
       if (b.dataset.sor === "google") ouvrirDansNavigateur("https://www.google.com/search?q=" + encodeURIComponent(`${m.titre} ${m.annee || ""} date de sortie France`.replace(/\s+/g, " ")));
-      else if (b.dataset.sor === "utiliser") { champ.value = texteBout(lireBout(trouvee.date), false); b.hidden = true; majLu(); }
       else if (b.dataset.sor === "ok") valider();
     }
   });
@@ -1879,12 +1891,11 @@ function ouvrirSortie(m, ajouter, fiche = false) {
   const lire = () => lireSaisie(champ.value);
   const majLu = () => { const v = lire(); lu.textContent = champ.value.trim() ? (v ? `→ ${texteCourt(v)}` : "Date illisible") : ""; lu.classList.toggle("ko", !!champ.value.trim() && !v); };
   const valider = () => {
-    const v = lire(), vide = fiche && !champ.value.trim();
-    if (!vide && (!v || (fiche && !lireBout(v)))) { afficherToast("Date illisible"); champ.focus(); return; }   // (fiche : une date, pas une période)
+    const v = lire();
+    if (!v) { afficherToast("Date illisible"); champ.focus(); return; }
     fermerPop(p, false);
-    ajouter(vide ? "" : v, trouvee?.date === v ? trouvee : null);
+    ajouter(v);
   };
-  if (m.sortie) { champ.value = texteBout(lireBout(m.sortie), false); majLu(); }
   champ.addEventListener("input", e => { e.stopPropagation(); majLu(); });
   champ.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); valider(); } });
   // Mois de sortie cherché en ligne (Wikidata / TVmaze) : en France si on le trouve, sinon la 1re sortie
@@ -1892,11 +1903,8 @@ function ouvrirSortie(m, ajouter, fiche = false) {
     if (!pops.includes(p)) return;
     const info = p.v.querySelector("#sor-info");
     if (r?.date) {
-      const t = texteBout(lireBout(r.date), false);
-      if (r.source !== "annee") trouvee = r;
-      if (!champ.value.trim()) champ.value = t;
-      else if (trouvee && lire() !== r.date) { const b = p.v.querySelector("#sor-utiliser"); b.textContent = `Mettre ${t}`; b.hidden = false; }
-      info.textContent = r.source === "annee" ? (m.sortie ? "Rien de plus précis en ligne." : "Seule l'année est connue : précise-la si besoin.")
+      if (!champ.value.trim()) champ.value = texteBout(lireBout(r.date), false);
+      info.textContent = r.source === "annee" ? "Seule l'année est connue : précise-la si besoin."
         : r.france ? "Trouvée en ligne : sortie en France." : m.type === "serie" ? "Trouvée en ligne : pays d'origine (France : souvent le lendemain)." : "Trouvée en ligne, mais pas la date française.";
     } else info.textContent = "Introuvable : tape-la (Google peut aider).";
     majLu();
@@ -2341,6 +2349,7 @@ const accorderAnnee = (m, avant) => { if (m.annee !== avant && m.sortie && m.ann
 
 // --- Modifier : titre, type, année, créateur, image, genres ---
 let brouillon = null;
+const sortieTexte = m => m.sortie ? texteBout(lireBout(m.sortie), false) : "";
 function ouvrirModifier(m) {
   if (fenetreAffichee === "modifier" + m.id && $("voile").dataset.quoi === "modifier") return;
   brouillon = { ...m };
@@ -2356,9 +2365,12 @@ function ouvrirModifier(m) {
     <div class="champs2">
       <label class="champ"><span>Type</span><select id="mo-type">${TYPES.map(t => `<option value="${t.id}" ${t.id === m.type ? "selected" : ""}>${t.un}</option>`).join("")}</select></label>
       <label class="champ"><span>Année</span><input id="mo-annee" type="number" inputmode="numeric" value="${m.annee || ""}"></label></div>
-    <label class="champ"><span>${m.type === "livre" ? "Auteur" : m.type === "jeu" ? "Studio" : m.type === "serie" ? "Chaîne / plateforme" : "Réalisation"}</span><input id="mo-createur" value="${echapper(m.createur)}" autocomplete="off"></label>
+    <div class="champs2 mo-l2 ${m.type === "livre" ? "sans-sortie" : ""}">
+    <label class="champ mo-sor"><span>Sortie</span><input id="mo-sortie" value="${echapper(sortieTexte(m))}" placeholder="16 déc. 2026" autocomplete="off"></label>
+    <label class="champ"><span>${m.type === "livre" ? "Auteur" : m.type === "jeu" ? "Studio" : m.type === "serie" ? "Chaîne / plateforme" : "Réalisation"}</span><input id="mo-createur" value="${echapper(m.createur)}" autocomplete="off"></label></div>
     <label class="champ"><span>Genres (séparés par des virgules)</span><input id="mo-genres" value="${echapper(m.genres.join(", "))}" autocomplete="off"></label>
     <div class="fbas"><button class="btn" data-action="fermer">Annuler</button><button class="btn pri" data-action="enregistrer-modif">Enregistrer</button></div></div>`);
+  $("mo-type").addEventListener("change", e => $("voile").querySelector(".mo-l2").classList.toggle("sans-sortie", e.target.value === "livre"));
   brouillon.hash = location.hash;
   brouillon.photo = photoModif();
 }
@@ -2384,15 +2396,20 @@ function enregistrerModif() {
   if (!m) { retour(); return; }
   const titre = $("mo-titre").value.trim();
   if (!titre) { $("mo-titre").focus(); return; }
+  // Date tapée = « à la main » (plus jamais revérifiée) ; case pas touchée = date et suivi gardés
+  const texteSor = $("mo-sortie").value.trim(), sorChange = $("mo-type").value !== "livre" && texteSor !== sortieTexte(brouillon), sor = sorChange ? lireSaisie(texteSor) : "";
+  if (sorChange && texteSor && !lireBout(sor)) { afficherToast("Date de sortie illisible"); $("mo-sortie").focus(); return; }
   const image = lienValide($("mo-image").value);
   const changeImage = image !== m.image, anAvant = m.annee;
   Object.assign(m, normaliser(m.id, {
     ...m, titre, type: $("mo-type").value, annee: $("mo-annee").value, createur: $("mo-createur").value,
     genres: $("mo-genres").value.split(","), image,
     miniature: brouillon.miniatureChoisie ?? (changeImage ? "" : m.miniature), mq: brouillon.miniatureChoisie ? 2 : m.mq,
-    afficheChoisie: m.afficheChoisie || changeImage || brouillon.miniatureChoisie !== undefined
+    afficheChoisie: m.afficheChoisie || changeImage || brouillon.miniatureChoisie !== undefined,
+    ...(sorChange && { sortie: sor, sortieFr: !!sor, sortieMain: !!sor })
   }));
-  accorderAnnee(m, anAvant);
+  if (!sor) accorderAnnee(m, anAvant);
+  else if (!m.annee || (m.annee === anAvant && finBout(sor) > jourActuel())) m.annee = +sor.slice(0, 4);   // comme ecrireSorties
   ecrireMedia(m);
   brouillon.hash = null;   // enregistré : plus rien à demander en partant
   vaCache.delete(m.id);   // titre ou créateur ont pu changer : on recherchera les suggestions
@@ -4063,8 +4080,14 @@ document.addEventListener("click", e => {
     if (x) { x.coche = !x.coche; sauverDates(); vibrer(6); majDates(); }
     return;
   }
-  if (d.action === "sortie") { if (m) modifierSortie(m); return; }
   if (d.action === "dates-verifier") { verifierDates(); return; }
+  if (d.action === "dates-tout") { verifierDates(true); return; }
+  if (d.action === "dates-cocher") {
+    const l = datesEnAttente(), oui = l.some(x => !x.coche);
+    l.forEach(x => { x.coche = oui; });
+    sauverDates(); vibrer(6); majDates();
+    return;
+  }
   if (d.action === "dates-appliquer") { appliquerDates(); return; }
   if (d.action === "dates-introuvables") { montrerIntrouvables(); return; }
   // Sagas : déplier une pile, noter la saga, choisir son affiche, ses réglages
