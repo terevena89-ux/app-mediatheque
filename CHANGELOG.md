@@ -1,5 +1,8 @@
 # Médiathèque — journal des nouveautés
 
+## v0.21.8 — 2026-12-26
+- Corrigé : après « Modifier » puis « Supprimer », la fiche supprimée restait affichée. Après une modification, la croix ou la touche retour ferme maintenant la fiche du premier coup.
+
 ## v0.21.7 — 2026-12-26
 - **Date de sortie fixe** : dans la fiche, un simple texte (l'année si la date précise manque). Plus de bouton, de recherche en ligne ni de mention grise.
 - **Modifier** : case « Sortie » pour corriger la date à la main ; elle n'est alors plus jamais changée par l'appli.

@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.21.7";
+const VERSION = "v0.21.8";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 // Ordre de départ ; trié sur place par ordonnerTypes() (Réglages › Affichage › Ordre des types)
@@ -2417,7 +2417,8 @@ function enregistrerModif() {
     if (mini && medias.get(m.id)) { medias.get(m.id).miniature = mini; medias.get(m.id).mq = 2; ecrireMedia(medias.get(m.id)); rafraichir(); }
   });
   if (m.type !== ui.type) { ui.type = m.type; changerReglage("type", m.type); }
-  location.replace("#" + adresseFiche(m.id));
+  // « Modifier » est empilé sur sa fiche : reculer. Remplacer laisserait la fiche 2 fois dans l'historique (retour sans effet, fiche supprimée encore affichée)
+  if (aNavigue) history.back(); else location.replace("#" + adresseFiche(m.id));
 }
 
 function seDeconnecter() {
