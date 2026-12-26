@@ -1,5 +1,13 @@
 # Médiathèque — journal des nouveautés
 
+## v0.21.9 — 2026-12-26
+- **Tris revus, page par page** : À voir = Titre (par défaut), Date de sortie ou Date d'ajout ; Vus = Dernier vu (par défaut), Titre, Note, Date de sortie ou Date d'ajout ; En cours = toujours par titre.
+- « Année » et « Date de sortie » ne font plus qu'un : sans date précise, l'année sert.
+- **Réglages › Tri par défaut** : un choix pour À voir, un pour Vus. Les anciens tris enregistrés repartent sur les nouveaux.
+- **Filtre Favoris** (coups de cœur) dans le menu Tags.
+- **Jeux** : un seul bouton pour « Par plateforme » (s'ajoute au tri choisi), « Sagas groupées » et Cartouches / Boîtes.
+- **PC** : listes sur 2 colonnes quand la place le permet.
+
 ## v0.21.8 — 2026-12-26
 - Corrigé : après « Modifier » puis « Supprimer », la fiche supprimée restait affichée. Après une modification, la croix ou la touche retour ferme maintenant la fiche du premier coup.
 

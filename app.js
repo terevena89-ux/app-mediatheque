@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.21.8";
+const VERSION = "v0.21.9";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 // Ordre de départ ; trié sur place par ordonnerTypes() (Réglages › Affichage › Ordre des types)
@@ -76,11 +76,9 @@ const pagesDe = type => dUneTraite(type) ? [0, 2] : [0, 1, 2];
 const statutsDe = type => dUneTraite(type) ? STATUTS.filter(s => s !== "encours") : STATUTS;
 const pageValide = () => { if (!pagesDe(ui.type).includes(ui.page)) ui.page = 0; };
 
-const TRIS = [
-  { id: "ajout", nom: "Ajout récent" }, { id: "titre", nom: "Titre" }, { id: "annee", nom: "Année" },
-  { id: "sortie", nom: "Date de sortie", sauf: "livre" }, { id: "note", nom: "Note" }, { id: "vu", nom: "Dernier vu" }, { id: "plateforme", nom: "Plateforme", jeux: true }
-];
-const trisDe = type => TRIS.filter(t => (!t.jeux || type === "jeu") && t.sauf !== type);
+const TRIS = { titre: "Titre", sortie: "Date de sortie", ajout: "Date d'ajout", vu: "Dernier vu", note: "Note" };
+// Tris possibles par page (0 À voir, 1 En cours, 2 Vus) ; le premier = tri de départ
+const TRIS_PAGE = { 0: ["titre", "sortie", "ajout"], 1: ["titre"], 2: ["vu", "titre", "note", "sortie", "ajout"] };
 const VUES = [
   { id: "liste", nom: "Liste", icone: "vliste" }, { id: "compact", nom: "Compacte", icone: "vcompact" },
   { id: "mosa", nom: "Mosaïque", icone: "vmosa" }, { id: "tab", nom: "Tableau", icone: "vtab" }
@@ -100,7 +98,7 @@ const ANCIENS_SUPPORTS = ["Cinéma", "Netflix", "Canal+", "Prime Video", "Disney
 const CLE_REGLAGES = "mediatheque-reglages";
 let reglages = {
   theme: "auto", accent: null, police: "plex", onglets: "t2", animations: "completes", vibrations: "oui",
-  fichePC: "bandeau", frise: "horiz", vues: {}, tris: {}, type: "film", page: 0,
+  fichePC: "bandeau", frise: "horiz", vues: {}, trisPage: {}, type: "film", page: 0,
   // PC : taille du texte et des jaquettes (curseurs), largeurs réglées en glissant les bords
   texte: 1.1, jaquettes: 1, largCote: null, largPanneau: null, colonnes: {}
 };
@@ -894,6 +892,7 @@ function correspond(m) {
   if (!contientMots(m, texteFiltre())) return false;
   for (const f of ui.filtres) {
     const [genre, valeur] = [f[0], f.slice(2)];
+    if (genre === "f" && !m.coeur) return false;
     if (genre === "t" && !m.tags.includes(valeur)) return false;
     if (genre === "g" && !m.genres.includes(valeur)) return false;
     if (genre === "b" && !FILTRES_BETA[valeur]?.test(m)) return false;
@@ -901,27 +900,26 @@ function correspond(m) {
   return true;
 }
 const rangSupport = m => { if (!m.support) return 1e4; const i = donnees.supports.indexOf(m.support); return i < 0 ? 1e3 : i; };
-const triChoisi = () => reglages.tris[ui.type] || reglages.triDefaut || "ajout";   // Réglages › Tri par défaut
-// Le tri choisi pour ce type ; la page En cours (1) ne se range pas par note (pas encore fini) : ajout récent à la place
-const triDe = page => { const t = triChoisi(); return t === "note" && page === 1 ? "ajout" : t; };
+// trisPage = { film: { 0: "titre", 2: "vu" } }, triDepart = { 0, 2 } (Réglages). Anciennes clés tris / triDefaut ignorées exprès.
+const triDe = page => [reglages.trisPage?.[ui.type]?.[page], reglages.triDepart?.[page]].find(t => TRIS_PAGE[page].includes(t)) || TRIS_PAGE[page][0];
+// Jeux « Par plateforme » : s'ajoute au tri choisi (jamais dans En cours)
+const parPlateforme = page => ui.type === "jeu" && page !== 1 && !!reglages.parPlateforme;
 const fr = new Intl.Collator("fr", { sensitivity: "base", numeric: true });
-function trier(liste, page = null) {
+function trier(liste, page, plateformes = parPlateforme(page)) {
   const tri = triDe(page);
   const f = {
     ajout: (a, b) => b.cree - a.cree,
     titre: (a, b) => fr.compare(a.titre, b.titre),
-    annee: (a, b) => (b.annee || 0) - (a.annee || 0) || fr.compare(a.titre, b.titre),
     // Prochaines sorties d'abord (la plus proche en premier), puis les titres déjà sortis, du plus récent au plus ancien
     sortie: (a, b) => {
       const x = cleSortie(a), y = cleSortie(b);
       return y.avenir - x.avenir || (x.avenir ? x.d.localeCompare(y.d) : y.d.localeCompare(x.d)) || fr.compare(a.titre, b.titre);
     },
     note: (a, b) => b.note - a.note || fr.compare(a.titre, b.titre),
-    vu: (a, b) => valeurDate(dernierPassage(b)) - valeurDate(dernierPassage(a)) || b.cree - a.cree,
-    // Jeux : dans l'ordre de la liste des supports (Réglages), sans plateforme à la fin
-    plateforme: (a, b) => rangSupport(a) - rangSupport(b) || fr.compare(a.support || "", b.support || "") || fr.compare(a.titre, b.titre)
+    vu: (a, b) => valeurDate(dernierPassage(b)) - valeurDate(dernierPassage(a)) || b.cree - a.cree
   }[tri];
-  return liste.sort(f);
+  // Plateformes dans l'ordre de la liste des supports (Réglages), sans plateforme à la fin
+  return liste.sort(plateformes ? (a, b) => rangSupport(a) - rangSupport(b) || fr.compare(a.support || "", b.support || "") || f(a, b) : f);
 }
 // Catégories de la page « À voir / À jouer / À lire » : chacune a sa section,
 // et les pastilles en haut de la page permettent d'en mélanger plusieurs.
@@ -961,17 +959,17 @@ function contenuPage(i, type = ui.type) {
     const choix = catsChoisies(type);
     // Les fiches en priorité sortent de leur catégorie et passent dans une section à part, tout en haut
     const enPrio = m => m.prio && prioPossible(m);
-    prio = trier(duType.filter(m => enPrio(m) && choix.includes(categorieAvoir(m))));
-    sections = CATS_AVOIR(type).filter(c => choix.includes(c.cle)).map(c => ({ ...c, liste: trier(duType.filter(m => categorieAvoir(m) === c.cle && !enPrio(m))) }));
+    prio = trier(duType.filter(m => enPrio(m) && choix.includes(categorieAvoir(m))), i, false);
+    sections = CATS_AVOIR(type).filter(c => choix.includes(c.cle)).map(c => ({ ...c, liste: trier(duType.filter(m => categorieAvoir(m) === c.cle && !enPrio(m)), i) }));
   } else if (i === 1) {
-    sections = [{ cle: "encours", titre: "", liste: trier(duType.filter(m => statutsDe1(m).has("encours")), 1) }];
+    sections = [{ cle: "encours", titre: "", liste: trier(duType.filter(m => statutsDe1(m).has("encours")), i) }];
   } else {
-    sections = [{ cle: "fini", titre: "", liste: trier(duType.filter(m => statutsDe1(m).has("fini"))) },
-      { cle: "abandon", titre: type === "serie" ? "Découvertes" : "Découverts", liste: trier(duType.filter(m => statutsDe1(m).has("abandon"))), pale: true }];
+    sections = [{ cle: "fini", titre: "", liste: trier(duType.filter(m => statutsDe1(m).has("fini")), i) },
+      { cle: "abandon", titre: type === "serie" ? "Découvertes" : "Découverts", liste: trier(duType.filter(m => statutsDe1(m).has("abandon")), i), pale: true }];
   }
   sections = sections.filter(s => s.liste.length);
   // Menu Tags › « Tout mélangé » : une seule liste triée (les fiches en réserve / découvertes restent grisées)
-  if (reglages.melange?.[type] && sections.length > 1) sections = [{ cle: "tout", titre: "", liste: trier(sections.flatMap(s => s.liste)) }];
+  if (reglages.melange?.[type] && sections.length > 1) sections = [{ cle: "tout", titre: "", liste: trier(sections.flatMap(s => s.liste), i) }];
   if (prio.length) sections.unshift({ cle: "prio", titre: "En priorité", liste: prio });
   return { sections, tous: sections.flatMap(s => s.liste) };
 }
@@ -1015,13 +1013,11 @@ function carteHTML(m, pale) {
 // et la barre de défilement rapide montre l'étape où l'on arrive.
 function etapeDe(m, tri) {
   if (tri === "note") return m.note ? "★".repeat(m.note) : "Sans note";
-  if (tri === "annee") return m.annee ? String(m.annee) : "Sans année";
   if (tri === "sortie") {
     const { s, avenir } = cleSortie(m);
     return !s ? "Sans date" : !avenir ? s.slice(0, 4) : s.length === 4 ? `Courant ${s}` : texteBout(lireBout(s.slice(0, 7)), false);
   }
   if (tri === "titre") { const c = simplifier(m.titre).charAt(0).toUpperCase(); return /[A-Z]/.test(c) ? c : "#"; }
-  if (tri === "plateforme") return m.support || "Sans plateforme";
   if (tri === "vu") {
     const d = lireDate(dernierPassage(m));
     return !d ? "Pas de date" : d.bloc || String(Math.floor(d.mois / 12));
@@ -1034,10 +1030,11 @@ function etapeDe(m, tri) {
 // Chaque élément = { m } (une fiche), { m, saga } (une pile) ou { m, saison } (une saison seule).
 // Tri par titre : pas de titres A, B, C dans la liste ; la lettre est seulement notée sur la 1re fiche
 // de chaque lettre (data-etape) pour la bulle de la barre de défilement rapide.
-function avecEtapes(elements, dessiner, page = null) {
-  const tri = triDe(page);
-  const etapes = elements.map(e => etapeDe(e.m, tri));
-  const plusieurs = new Set(etapes).size > 1;
+// Jeux par plateforme : seulement les titres de plateformes (sinon titres en cascade).
+function avecEtapes(elements, dessiner, page) {
+  const plateformes = parPlateforme(page), tri = plateformes ? "" : triDe(page);
+  const etapes = elements.map(e => plateformes ? e.m.support || "Sans plateforme" : etapeDe(e.m, tri));
+  const plusieurs = plateformes || new Set(etapes).size > 1;
   const nouvelle = k => plusieurs && etapes[k] !== etapes[k - 1];
   if (tri === "titre") return elements.map((e, k) => nouvelle(k) ? dessiner(e).replace(/^(\s*<[a-z]+)/, `$1 data-etape="${echapper(etapes[k])}"`) : dessiner(e)).join("");
   return elements.map((e, k) => (nouvelle(k) ? `<div class="etape">${echapper(etapes[k])}</div>` : "") + dessiner(e)).join("");
@@ -1235,20 +1232,29 @@ function poserPlaquette(selPlaquette, selChoix) {
 const poserTraitStatut = () => poserPlaquette(".statuts .sind", ".statuts .st.on");
 
 // --- Outils : tags, tri, vues ---
+// Jeux : un seul bouton, sa bulle réunit plateformes, sagas et cartouches / boîtes
+function ouvrirMenuJeux(ancre) {
+  const inter = on => `<i class="m-inter ${on ? "on" : ""}"></i>`;
+  const items = [
+    ...(ui.page !== 1 ? [{ html: `${ic("console", "s")}Par plateforme${inter(parPlateforme(ui.page))}`, faire: () => changerReglage("parPlateforme", !reglages.parPlateforme) }] : []),
+    { html: `${ic("pile", "s")}Sagas groupées${inter(groupe("jeu"))}`, faire: () => changerReglage("groupes", { ...(reglages.groupes || {}), jeu: !groupe("jeu") }) },
+    ...MODES_JEUX.map(m => ({ html: `${ic(m.icone, "s")}${m.court}`, coche: modeJeux() === m.id, faire: () => changerReglage("jeux", m.id) }))
+  ];
+  ouvrirMenu(ancre, items, i => { items[i].faire(); rendreOutils(); rendreContenu(); vibrer(); });
+}
 function rendreOutils() {
   if (adresse.frise) {
     $("outils").innerHTML = `<div class="puces">${TYPES.map(t => `<button class="puce" data-frise-type="${t.id}" aria-pressed="${ui.friseTypes.has(t.id)}">${ic(t.id, "s")}${t.nom}</button>`).join("")}</div>`;
     return;
   }
-  const tri = TRIS.find(x => x.id === (triChoisi()));
   const vues = VUES.filter(v => v.id !== "tab" || estPC());
   const vue = vueActuelle();
   retenir(".vues .vind");
   $("outils").innerHTML = `<button class="btn outil ${ui.filtres.size ? "actif" : ""}" data-action="menu-tags">${ic("tag", "s")}Tags${ui.filtres.size ? `<i class="pastille"></i>` : ""}</button>
-    <button class="btn outil" data-action="menu-tri">${ic("tri", "s")}<span class="tri-nom">${tri.nom}</span>${ic("bas", "s fl")}</button>
+    ${ui.page === 1 ? "" : `<button class="btn outil" data-action="menu-tri">${ic("tri", "s")}<span class="tri-nom">${!estPC() ? TRIS[triDe(ui.page)].replace(/^Date d(e |')/, "").replace(/^./, c => c.toUpperCase()) : TRIS[triDe(ui.page)]}</span>${ic("bas", "s fl")}</button>`}
     <span class="sp"></span>
-    ${TYPES_SAGA.includes(ui.type) || ui.type === "serie" ? `<button class="pile-btn ${groupe(ui.type) ? "on" : ""}" data-action="pile" title="${groupe(ui.type) ? (ui.type === "serie" ? "Séries groupées (toucher : saisons séparées)" : "Sagas groupées (toucher : tomes séparés)") : "Séparé (toucher : grouper)"}" aria-label="Grouper ou séparer">${ic("pile", "s")}</button>` : ""}
-    ${ui.type === "jeu" && formesJeux() ? (x => `<button class="btn outil mode-jeux" data-action="mode-jeux" title="${x.nom} (toucher pour passer en ${MODES_JEUX.find(y => y !== x).court.toLowerCase()})" aria-label="Jeux affichés en ${x.nom.toLowerCase()} : toucher pour changer">${ic(x.icone, "s")}<span>${x.court}</span>${ic("echange", "s fl")}</button>`)(MODES_JEUX.find(x => x.id === modeJeux())) : ""}
+    ${ui.type === "jeu" ? `<button class="btn outil menu-jeux" data-action="menu-jeux" title="Affichage des jeux" aria-label="Affichage des jeux">${ic("jeu", "s")}${estPC() ? "<span>Affichage</span>" : ""}${ic("bas", "s fl")}</button>`
+      : TYPES_SAGA.includes(ui.type) || ui.type === "serie" ? `<button class="pile-btn ${groupe(ui.type) ? "on" : ""}" data-action="pile" title="${groupe(ui.type) ? (ui.type === "serie" ? "Séries groupées (toucher : saisons séparées)" : "Sagas groupées (toucher : tomes séparés)") : "Séparé (toucher : grouper)"}" aria-label="Grouper ou séparer">${ic("pile", "s")}</button>` : ""}
     <div class="vues"><i class="vind"></i>${vues.map(v => `<button data-vue="${v.id}" class="${v.id === vue ? "on" : ""}" title="${v.nom}" aria-label="${v.nom}">${ic(v.icone, "s")}${estPC() && v.id === vue ? `<span>${v.nom}</span>` : ""}</button>`).join("")}</div>`;
   poserPastilleVues();
 }
@@ -2462,8 +2468,15 @@ function ouvrirReglages() {
         { nom: "Dates de sortie", sous: "mettre à jour les titres à venir", valeur: etatDates, ouvrir: () => aller("dates") },
         { nom: "Mes sagas", sous: "créer, remplir, ordre, couverture", valeur: () => String(donnees.sagas.length), ouvrir: () => aller("sagas") },
         { nom: "Supports", valeur: () => String(donnees.supports.length), ouvrir: () => aller("supports") },
-        // Vaut pour tous les types : les tris choisis à la main dans chaque liste repartent de là
-        { nom: "Tri par défaut", liste: TRIS.filter(t => !t.jeux).map(t => [t.id, t.nom]), ...regl("triDefaut", "ajout", () => { changerReglage("tris", {}); rendreOutils(); rendreContenu(); }) },
+        // Vaut pour tous les types : les tris choisis à la main sur cette page repartent de là
+        ...[[0, "à voir"], [2, "vus"]].map(([p, nom]) => ({
+          nom: `Tri par défaut, ${nom}`, liste: TRIS_PAGE[p].map(t => [t, TRIS[t]]), lire: () => reglages.triDepart?.[p] || TRIS_PAGE[p][0],
+          changer: v => {
+            changerReglage("triDepart", { ...reglages.triDepart, [p]: v });
+            changerReglage("trisPage", Object.fromEntries(Object.entries(reglages.trisPage || {}).map(([t, x]) => [t, { ...x, [p]: null }])));
+            rendreOutils(); rendreContenu();
+          }
+        })),
         { ...interOuiNon("Voir aussi", "voirAussi"), sous: "suggestions sous la fiche" }
       ] }
     ],
@@ -3705,7 +3718,7 @@ function allerPage(n, { glisse = false } = {}) {
   if (!vis.includes(n)) n = n > ui.page ? vis.find(p => p > ui.page) ?? ui.page : [...vis].reverse().find(p => p < ui.page) ?? ui.page;
   const dir = Math.sign(n - ui.page) || 1, change = n !== ui.page;
   ui.page = n; changerReglage("page", n);
-  if (change) vibrer();
+  if (change) { vibrer(); rendreOutils(); }
   if (vueActuelle() === "tab") { rendreEntete(); rendreTableau(); return; }
   const piste = $("piste"), pos = vis.indexOf(n);
   if (piste) {
@@ -4093,10 +4106,7 @@ document.addEventListener("click", e => {
   if (d.action === "dates-introuvables") { montrerIntrouvables(); return; }
   // Sagas : déplier une pile, noter la saga, choisir son affiche, ses réglages
   if (actionSaga(el, d)) return;
-  if (d.action === "mode-jeux") {
-    const suivant = MODES_JEUX[(MODES_JEUX.findIndex(x => x.id === modeJeux()) + 1) % MODES_JEUX.length];
-    changerReglage("jeux", suivant.id); rendreOutils(); rendreContenu(); vibrer(); afficherToast(suivant.nom); return;
-  }
+  if (d.action === "menu-jeux") { ouvrirMenuJeux(el); return; }
   if (d.action === "pile") { changerReglage("groupes", { ...(reglages.groupes || {}), [ui.type]: !groupe(ui.type) }); rendreOutils(); rendreContenu(); vibrer(); return; }
   if (d.fiche && el.closest("#voile2")) fermerVoile2();   // un titre de la bulle d'une saga
   if (d.fiche && !el.closest("#voile")) {
@@ -4132,8 +4142,9 @@ document.addEventListener("click", e => {
     case "fermer-frise": retour(); return;
     case "recherche": ouvrirRecherche(); return;
     case "menu-tri":
-      ouvrirMenu(el, trisDe(ui.type).map(t => ({ nom: t.nom, coche: (triChoisi()) === t.id })), i => {
-        reglages.tris[ui.type] = trisDe(ui.type)[i].id; changerReglage("tris", reglages.tris); rendreOutils(); rendreContenu();
+      ouvrirMenu(el, TRIS_PAGE[ui.page].map(t => ({ nom: TRIS[t], coche: triDe(ui.page) === t })), i => {
+        const t = reglages.trisPage || {};
+        changerReglage("trisPage", { ...t, [ui.type]: { ...t[ui.type], [ui.page]: TRIS_PAGE[ui.page][i] } }); rendreOutils(); rendreContenu();
       });
       return;
     case "menu-tags": {
@@ -4151,6 +4162,7 @@ document.addEventListener("click", e => {
         ...CATS_AVOIR(ui.type).map(c => ({ nom: c.titre, cle: "c:" + c.cle, coche: choix.includes(c.cle) })),
         { titre: "Filtres" },
         { nom: "Tout afficher", coche: !ui.filtres.size, cle: "" },
+        { nom: "Favoris", cle: "f:", coche: ui.filtres.has("f:") },
         ...(tags.length ? [{ titre: "Mes tags" }] : []), ...tags.map(t => ({ nom: t, cle: "t:" + t, coche: ui.filtres.has("t:" + t) })),
         ...(genres.length ? [{ titre: "Genres" }] : []), ...genres.map(g => ({ nom: g, cle: "g:" + g, coche: ui.filtres.has("g:" + g) })),
         { titre: "Filtres (bêta)" }, ...Object.entries(FILTRES_BETA).filter(([, f]) => !f.jeux || ui.type === "jeu").map(([k, f]) => ({ nom: f.nom, cle: "b:" + k, coche: ui.filtres.has("b:" + k) }))];
