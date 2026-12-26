@@ -13,7 +13,7 @@
   --oc: 20, 25, 40;            /* couleur des ombres (rouge, vert, bleu) */
   --r: 6px; --rp: 3px;         /* arrondis : boutons, affiches */
   --police: Roboto, "Segoe UI", system-ui, sans-serif;
-  --st-avoir: #3B6FC4; --st-encours: #7C5CB8; --st-fini: #3F8F55; --st-reserve: #8A8F99; --st-abandon: #BF5A44;
+  --st-avoir: #3B6FC4; --st-encours: #7C5CB8; --st-fini: #3F8F55; --st-reserve: #8A8F99; --st-abandon: #9A6A12; --alerte: #BF5A44;
   --heart: #D45C78; --star: var(--ink);
   --valide: #2E9E5B; --valide-ink: #fff;   /* « c'est complété » (mode Trier) */
   --ob: 0 1px 2px rgba(var(--oc), .10), 0 3px 8px rgba(var(--oc), .09);   /* ombre des boutons */
@@ -23,7 +23,7 @@
 :root[data-theme="sombre"] {
   --bg: #171B23; --surface: #1F2430; --sunk: #272D3A; --hover: #232936; --ink: #E3E6EE; --muted: #949BAB; --faint: #6B7180; --line: #2C3240;
   --oc: 0, 0, 0;
-  --st-avoir: #8DB4F0; --st-encours: #C3B0EC; --st-fini: #9CCFA9; --st-reserve: #A7ADB8; --st-abandon: #F0A58F; --heart: #EF9FB2;
+  --st-avoir: #8DB4F0; --st-encours: #C3B0EC; --st-fini: #9CCFA9; --st-reserve: #A7ADB8; --st-abandon: #E8C07A; --alerte: #F0A58F; --heart: #EF9FB2;
   --valide: #7BE0A6; --valide-ink: #0B2A18;   /* plus vif que l'accent Sapin, pour ne pas s'y confondre */
   --ob: 0 1px 2px rgba(0, 0, 0, .45), 0 3px 8px rgba(0, 0, 0, .3);
   color-scheme: dark;
@@ -32,14 +32,14 @@
 body.pc {
   --bg: #FAFAF9; --side: #F2F2F0; --surface: #FFFFFF; --sunk: #EFEFED; --hover: #F4F4F2; --ink: #1C1C1A; --muted: #6B6B66; --faint: #A3A39D; --line: #E6E6E3;
   --oc: 20, 20, 15;
-  --st-avoir: #3B82F6; --st-encours: #8B5CF6; --st-fini: #22A06B; --st-reserve: #9CA3AF; --st-abandon: #E5484D; --heart: #E5484D;
+  --st-avoir: #3B82F6; --st-encours: #8B5CF6; --st-fini: #22A06B; --st-reserve: #9CA3AF; --st-abandon: #9A6A12; --alerte: #E5484D; --heart: #E5484D;
   --police: "IBM Plex Sans", system-ui, sans-serif;
 }
 :root[data-police="figtree"] body.pc { --police: "Figtree", system-ui, sans-serif; }
 :root[data-theme="sombre"] body.pc {
   --bg: #161716; --side: #111211; --surface: #1C1D1C; --sunk: #262826; --hover: #202220; --ink: #EBEBE8; --muted: #9C9C96; --faint: #6A6A65; --line: #2B2D2B;
   --oc: 0, 0, 0;
-  --st-avoir: #7AAEFF; --st-encours: #B49CFF; --st-fini: #5BD39B; --st-reserve: #A1A1AA; --st-abandon: #FF7A80; --heart: #FF7A80;
+  --st-avoir: #7AAEFF; --st-encours: #B49CFF; --st-fini: #5BD39B; --st-reserve: #A1A1AA; --st-abandon: #E8C07A; --alerte: #FF7A80; --heart: #FF7A80;
 }
 /* ---------- Couleurs d'accent (Réglages › Couleur) ---------- */
 :root[data-accent="nuit"]     { --acc: #2E4A7A; --acc-ink: #fff; }
@@ -92,7 +92,7 @@ kbd { font: 500 10.5px var(--police); border: 1px solid var(--line); border-radi
 .connexion { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; }
 .connexion h1 { margin: 0; font-size: 26px; }
 .connexion img { border-radius: 18px; }
-.erreur { color: var(--st-abandon); text-align: center; }
+.erreur { color: var(--alerte); text-align: center; }
 
 /* =========================================================
    TÉLÉPHONE
@@ -477,6 +477,7 @@ body.tel .aj-types button { padding: 0 3px; }   /* 6 choix au plus : tout tient 
   transition: background-color .2s, color .2s, opacity .2s, transform .38s var(--ressort); }
 .st4 button:active { transform: scale(.88); transition-duration: .08s; }
 .st4 button .ic { width: 17px; height: 17px; }
+body:not(.pc) .st4:has(> :nth-child(5)) button { width: 26px; height: 36px; }   /* 5 boutons = la place de 4 : garder le titre lisible */
 .st4 button.on { background: var(--c); color: #fff; box-shadow: var(--ob); }
 .st4.fait button:not(.on) { opacity: .4; }
 body.pc .st4 button { width: 28px; height: 28px; }
@@ -539,7 +540,7 @@ body.pc .st4 button.on:hover { background: var(--c); color: #fff; }
 .menu-flottant button.survol { transform: scale(1.03); }
 .menu-flottant button.coche { font-weight: 600; }
 .menu-flottant .m-ok { margin-left: auto; width: 16px; height: 16px; color: var(--acc); }
-.menu-flottant .danger { color: var(--st-abandon); }
+.menu-flottant .danger { color: var(--alerte); }
 .menu-flottant small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 400; }
 .menu-flottant.menu-long { max-height: 60vh; overflow-y: auto; }
 .m-titre { font-size: 11px; font-weight: 700; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; padding: 10px 12px 4px; }
@@ -621,7 +622,7 @@ body.pc .f-horiz .fh-noms { width: 96px; }
 }
 
 /* Couleurs du petit panneau des listes déroulantes (champs-mobile.js) et de l'écran Notes (notes-idees.js) */
-.pm-voile, .ni-ecran, .rc-zone, .rc-ecran, .rc-bulle { --pm-fond: var(--surface); --pm-texte: var(--ink); --pm-discret: var(--muted); --pm-trait: var(--line); --pm-accent: var(--acc); --pm-champ: var(--bg); --pm-appui: var(--sunk); --pm-police: var(--police); --rc-fond: var(--surface); --rc-danger: var(--st-abandon); }
+.pm-voile, .ni-ecran, .rc-zone, .rc-ecran, .rc-bulle { --pm-fond: var(--surface); --pm-texte: var(--ink); --pm-discret: var(--muted); --pm-trait: var(--line); --pm-accent: var(--acc); --pm-champ: var(--bg); --pm-appui: var(--sunk); --pm-police: var(--police); --rc-fond: var(--surface); --rc-danger: var(--alerte); }
 /* Réglages (reglages-communs.js) : Thème et Nouveautés ouverts comme les autres fenêtres */
 .rg-btns .btn { flex: 1; }
 .compteur .reg:last-child { border-bottom: 1px solid var(--line); }
@@ -759,13 +760,13 @@ body.pc .pastille-st { height: 40px; font-size: 13.5px; }
 .dec-etiq { position: absolute; top: 24px; z-index: 2; padding: 3px 10px; border: 3px solid; border-radius: 6px; font-weight: 900; font-size: 20px; letter-spacing: .05em; text-transform: uppercase;
   background: color-mix(in srgb, var(--surface) 85%, transparent); pointer-events: none; }
 .dec-etiq.vu { left: 18px; color: var(--st-fini); transform: rotate(-12deg); opacity: var(--vu, 0); }
-.dec-etiq.non { right: 18px; color: var(--st-abandon); transform: rotate(12deg); opacity: var(--non, 0); }
+.dec-etiq.non { right: 18px; color: var(--alerte); transform: rotate(12deg); opacity: var(--non, 0); }
 .dec-ronds { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 14px; }
 .dec-rond { width: 58px; height: 58px; border-radius: 50%; background: var(--surface); box-shadow: var(--ob); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
   transition: transform .38s var(--ressort); }
 .dec-rond:active { transform: scale(.88); transition-duration: .08s; }
 .dec-rond small { font-size: 10px; font-weight: 600; color: var(--muted); }
-.dec-rond.non { color: var(--st-abandon); }
+.dec-rond.non { color: var(--alerte); }
 .dec-rond.vu { color: var(--st-fini); }
 .dec-rond.non .ic, .dec-rond.vu .ic { width: 22px; height: 22px; stroke-width: 2.2; }
 .dec-rond.petit { width: 50px; height: 50px; color: var(--c); }
@@ -809,7 +810,7 @@ body.pc .pastille-st { height: 40px; font-size: 13.5px; }
 .pop-choix .btn { height: 46px; font-size: 14.5px; }
 .btn.doux { background: var(--acc-soft); color: var(--acc); box-shadow: none; }
 .btn.lien { background: none; box-shadow: none; }
-.rouge-txt { color: var(--st-abandon); }
+.rouge-txt { color: var(--alerte); }
 /* « Récemment… » : 2 semaines du lundi au dimanche */
 .pop-rec .rec-mode { margin-bottom: 10px; }
 .pop-rec .rec-mode button[aria-pressed="true"] { background: var(--st-fini); color: #fff; }
@@ -830,7 +831,7 @@ body.pc .pastille-st { height: 40px; font-size: 13.5px; }
 .dm p.sor-info { font-size: 13px; }
 .sor-champ { display: block; width: 100%; }
 .dm p.sor-lu { margin: 6px 0 10px; min-height: 18px; font-size: 13px; color: var(--st-fini); }
-.dm p.sor-lu.ko { color: var(--st-abandon); }
+.dm p.sor-lu.ko { color: var(--alerte); }
 .sor-google { width: 100%; margin-bottom: 12px; }
 /* Trier › Enfance ? : à droite = Ado (violet), à gauche = Enfance (gris) */
 .enf-carte .dec-etiq.vu { color: var(--st-encours); }
@@ -1202,6 +1203,7 @@ body.tel .vide-ajout { margin-top: 14px; height: 40px; padding: 0 18px; }
 .sec-prio .ic { width: 14px; height: 14px; }
 .sec-prio span { margin-left: auto; font-weight: 500; color: var(--faint); }
 body.pc .sec-prio { color: var(--acc); }
+.sec-dec, body.pc .sec-dec { color: var(--st-abandon); gap: 3px; }
 .prio-btn.on .ic { fill: currentColor; }
 .tableau .t-prio { text-align: center; cursor: pointer; }
 .tableau .t-prio .ic { width: 14px; height: 14px; color: var(--line); }
@@ -1266,7 +1268,7 @@ body.pc .sec-prio { color: var(--acc); }
 .cherche-saga input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; font-size: 14px; color: var(--ink); outline: none; }
 .acc-t { justify-content: flex-start; color: var(--acc); font-weight: 600; }
 .acc-t span { display: inline-flex; align-items: center; gap: 6px; }
-.rouge-t { color: var(--st-abandon) !important; }
+.rouge-t { color: var(--alerte) !important; }
 .ranger-saga .reg > span:first-child { flex-shrink: 1; min-width: 0; text-align: left; }
 .saga-reg, .as-l { justify-content: flex-start; gap: 10px; text-align: left; }
 .saga-reg > .vg, .as-l > .vg, .sg-t > .vg { width: 30px; height: 45px; }
@@ -1282,6 +1284,9 @@ body.pc .sec-prio { color: var(--acc); }
 .sg-t { justify-content: flex-start; gap: 10px; min-height: 54px; background: var(--surface); }
 .sg-t.glisse { position: relative; z-index: 2; box-shadow: 0 6px 18px rgba(var(--oc), .25); }
 .sg-poignee { display: grid; place-items: center; width: 30px; height: 44px; margin: 0 -8px 0 -6px; color: var(--faint); cursor: grab; touch-action: none; }
+.ot-l { justify-content: flex-start; background: var(--surface); transition: transform .2s var(--doux); }
+.ot-l.glisse { position: relative; z-index: 2; transition: none; box-shadow: 0 6px 18px rgba(var(--oc), .25); }
+.ot-n { flex: 1; }
 .sg-n { width: 58px; flex-shrink: 0; font-size: 11px; font-weight: 700; color: var(--acc); }
 .sg-ti { flex: 1; min-width: 0; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sg-an { font-size: 11.5px; color: var(--muted); }
@@ -1352,7 +1357,7 @@ body.tel .btn.outil.mode-jeux > .ic:first-child { display: none; }   /* téléph
 
 /* v0.21.2 : Réglages › Dates de sortie */
 .dt-etat { margin: 14px 2px; font-size: 14px; color: var(--muted); display: flex; justify-content: space-between; gap: 10px; }
-.dt-etat.ko { color: var(--st-abandon); }
+.dt-etat.ko { color: var(--alerte); }
 .dt-barre { height: 6px; border-radius: 3px; background: var(--sunk); overflow: hidden; }
 .dt-barre i { display: block; height: 100%; border-radius: 3px; background: var(--acc); transition: width .3s; }
 .dt-apres { font-weight: 600; color: var(--ink); }

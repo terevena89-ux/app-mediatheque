@@ -31,18 +31,19 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.21.2";
+const VERSION = "v0.21.3";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
+// Ordre de départ ; trié sur place par ordonnerTypes() (Réglages › Affichage › Ordre des types)
 const TYPES = [
-  { id: "jeu", nom: "Jeux", un: "Jeu" },
   { id: "film", nom: "Films", un: "Film" },
   { id: "serie", nom: "Séries", un: "Série" },
+  { id: "jeu", nom: "Jeux", un: "Jeu" },
   { id: "livre", nom: "Livres", un: "Livre" },
   // Courts métrages + épisodes de séries d'anthologie (Black Mirror…) : caché sous l'onglet Séries (appui long)
   { id: "court", nom: "Courts & anthologies", un: "Court", court: "Courts" }
 ];
-const typeDe = id => TYPES.find(t => t.id === id) || TYPES[1];
+const typeDe = id => TYPES.find(t => t.id === id) || TYPES.find(t => t.id === "film");
 
 // Les mots changent un peu selon le type : « À voir » / « À jouer » / « À lire »…
 const MOTS = {
@@ -52,12 +53,13 @@ const MOTS = {
   livre: { avoir: "À lire",   fini: "Lu",   vus: "Lus",   passage: "Lu",   revoir: "À relire" },
   court: { avoir: "À voir",   fini: "Vu",   vus: "Vus",   passage: "Vu",   revoir: "À revoir" }
 };
+// « abandon » (clé gardée pour les anciennes fiches) = « / Découvert » : essayé, let's play, étudié…
 const STATUTS = ["avoir", "encours", "fini", "reserve", "abandon"];
 function nomStatut(s, type) {
   const m = MOTS[type] || MOTS.film;
-  return { avoir: m.avoir, encours: "En cours", fini: m.fini, reserve: "En réserve", abandon: "Abandonné" }[s] || "";
+  return { avoir: m.avoir, encours: "En cours", fini: m.fini, reserve: "En réserve", abandon: type === "serie" ? "Découverte" : "Découvert" }[s] || "";
 }
-// Les 3 pages de chaque type : À voir (+ en réserve en bas), En cours, Vus (+ abandonnés en bas)
+// Les 3 pages de chaque type : À voir (+ en réserve en bas), En cours, Vus (+ découverts en bas)
 const PAGES = [
   { id: "avoir", statuts: ["avoir"], bas: "reserve", icone: "savoir" },
   { id: "encours", statuts: ["encours"], bas: null, icone: "sencours" },
@@ -107,6 +109,15 @@ function changerReglage(nom, valeur) {
   reglages[nom] = valeur;
   try { localStorage.setItem(CLE_REGLAGES, JSON.stringify(reglages)); } catch (e) { /* stockage bloqué */ }
 }
+
+// Courts : toujours juste après Séries (même onglet sur téléphone)
+const ordreTypes = () => TYPES.filter(t => t.id !== "court").map(t => t.id);
+function ordonnerTypes() {
+  const o = Array.isArray(reglages.ordreTypes) ? reglages.ordreTypes : [];
+  const rang = t => { const id = t.id === "court" ? "serie" : t.id, i = o.indexOf(id); return (i < 0 ? 9 : i) + (t.id === "court" ? .5 : 0); };
+  TYPES.sort((a, b) => rang(a) - rang(b));
+}
+if (reglages.ordreTypes) ordonnerTypes();
 
 const $ = id => document.getElementById(id);
 const ic = (nom, classe = "") => `<svg class="ic ${classe}"><use href="#i-${nom}"></use></svg>`;
@@ -412,7 +423,7 @@ function fusionnerDebut(passages, debut, statut) {
   if (der && !der.includes("/") && valeurBout(debut) < valeurBout(der)) passages[k] = `${debut}/${der}`;
   return trierPassages(passages);
 }
-// Changement de statut : « Vu » / « Abandonné » ferme une période en cours (au mois actuel),
+// Changement de statut : « Vu » / « Découvert » ferme une période en cours (au mois actuel),
 // « À voir » / « En réserve » l'enlève. « En cours » n'ajoute plus rien tout seul (v0.18 : le pop-up
 // « Ajouter une date ? » demande quand on a commencé).
 function periodeSelonStatut(x, statut) {
@@ -916,15 +927,15 @@ function contenuPage(i, type = ui.type) {
     sections = [{ cle: "encours", titre: "", liste: trier(duType.filter(m => statutsDe1(m).has("encours")), 1) }];
   } else {
     sections = [{ cle: "fini", titre: "", liste: trier(duType.filter(m => statutsDe1(m).has("fini"))) },
-      { cle: "abandon", titre: "Abandonnés", liste: trier(duType.filter(m => statutsDe1(m).has("abandon"))), pale: true }];
+      { cle: "abandon", titre: type === "serie" ? "Découvertes" : "Découverts", liste: trier(duType.filter(m => statutsDe1(m).has("abandon"))), pale: true }];
   }
   sections = sections.filter(s => s.liste.length);
-  // Menu Tags › « Tout mélangé » : une seule liste triée (les fiches en réserve / abandonnées restent grisées)
+  // Menu Tags › « Tout mélangé » : une seule liste triée (les fiches en réserve / découvertes restent grisées)
   if (reglages.melange?.[type] && sections.length > 1) sections = [{ cle: "tout", titre: "", liste: trier(sections.flatMap(s => s.liste)) }];
   if (prio.length) sections.unshift({ cle: "prio", titre: "En priorité", liste: prio });
   return { sections, tous: sections.flatMap(s => s.liste) };
 }
-// Fiche grisée dans les listes : en réserve ou abandonnée
+// Fiche grisée dans les listes : en réserve ou découverte
 const estPale = m => m.statut === "reserve" || m.statut === "abandon";
 const vueActuelle = () => {
   const v = reglages.vues[ui.type] || "liste";
@@ -1021,8 +1032,9 @@ function pageHTML(i) {
       : `Rien ici pour l'instant<br><button class="btn pri vide-ajout" data-action="ajouter">${ic("plus", "s")}Ajouter</button>`}</div>`;
   }
   const vue = vueActuelle();
-  // Titre de section : seulement s'il y a plusieurs sections (ou pour « Abandonnés »)
+  // Titre de section : seulement s'il y a plusieurs sections (ou pour « Découverts »)
   const titre = (s, k) => s.cle === "prio" ? `<div class="sec sec-prio">${ic("epingle", "s")}${echapper(s.titre)}<span>${s.liste.length}/${PRIO_MAX}</span></div>`
+    : s.cle === "abandon" ? `<div class="sec sec-prio sec-dec">${ic("barre", "s")}${echapper(s.titre)}</div>`
     : s.titre && (sections.length > 1 || i !== 0) && !(i === 2 && k === 0) ? `<div class="sec">${echapper(s.titre)}</div>` : "";
   // Section « En priorité » : ni piles de sagas ni titres d'étapes (5 fiches au plus)
   const corps = (s, dessiner) => s.cle === "prio" ? s.liste.map(m => dessiner({ m })).join("") : avecEtapes(elementsDe(s.liste, s.cle, i), dessiner, i);
@@ -1282,7 +1294,7 @@ function evenementsFrise() {
   return evs.sort((a, b) => b.tri - a.tri);
 }
 function rendreFrise() {
-  $("contenu").innerHTML = `<div class="frise frise-${reglages.frise}">${dessinerFrise(reglages.frise, evenementsFrise(), { pc: estPC() })}</div>`;
+  $("contenu").innerHTML = `<div class="frise frise-${reglages.frise}">${dessinerFrise(reglages.frise, evenementsFrise(), { pc: estPC(), types: ordreTypes() })}</div>`;
   // La frise horizontale s'ouvre sur aujourd'hui (tout à droite)
   const d = document.querySelector(".fh-defile");
   if (d) d.scrollLeft = d.scrollWidth;
@@ -1359,7 +1371,7 @@ function ficheHTML(m) {
       <div class="va" id="va" ${ui.vaOuvert ? "" : "hidden"}>${ui.vaOuvert ? vaHTML(m) : ""}</div>` : ""}
     </div>`;
 }
-const ICONE_STATUT = { avoir: "savoir", encours: "sencours", fini: "ok", reserve: "boite", abandon: "x" };
+const ICONE_STATUT = { avoir: "savoir", encours: "sencours", fini: "ok", reserve: "boite", abandon: "barre" };
 
 // --- Saisir une date ou une période (fiche, saisons et mode Trier) ---
 // Grille : bandeau d'années + 12 mois ; 1re touche = début, 2e = fin (période). Case à taper en haut.
@@ -2098,6 +2110,7 @@ function rendreFenetre(opts = {}) {
   if (f === "modifier") { const m = medias.get(adresse.id); if (m) ouvrirModifier(m); else retour(); return; }
   if (f === "reglages") ouvrirReglages();
   else if (f === "supports") ouvrirSupports();
+  else if (f === "ordre") ouvrirOrdre();
   else if (f === "dates") ouvrirDates();
   else if (f === "sagas") ouvrirSagas();
   else if (f === "saga") { const s = sagaPar(adresse.id); if (s) ouvrirSaga(s); else { retour(); return; } }
@@ -2107,7 +2120,7 @@ function rendreFenetre(opts = {}) {
 // --- 4 petites icônes de statut (Ajouter et « Voir aussi ») ---
 // À voir (marque-page), En cours (lecture), Vu (coche), Réserve (boîte).
 // Un titre déjà dans ma médiathèque montre son statut : toucher une autre icône le change.
-const STATUTS_AJOUT = [["avoir", "savoir"], ["encours", "sencours"], ["fini", "ok"], ["reserve", "boite"]];
+const STATUTS_AJOUT = [["avoir", "savoir"], ["encours", "sencours"], ["fini", "ok"], ["abandon", "barre"], ["reserve", "boite"]];
 // Même œuvre ? même titre (sans ponctuation) et, si les deux années sont connues, à un an près
 // (« Le Roi lion » 1994 ≠ « Le Roi lion » 2019)
 const memeOeuvre = (titreA, anA, titreB, anB) => titreNu(titreA) === titreNu(titreB) && (!anA || !anB || Math.abs(anA - anB) <= 1);
@@ -2381,6 +2394,7 @@ function ouvrirReglages() {
         { nom: "Police", choix: [["plex", "IBM Plex Sans"], ["figtree", "Figtree"]], ...regl("police", "plex", v => { racine.police = v; }) },
         { nom: "Fiche", choix: [["bandeau", "Bandeau"], ["flou", "Fond flou"], ["simple", "Simple"]], ...regl("fichePC", "bandeau") }
       ] : []),
+      { nom: "Ordre des types", valeur: () => ordreTypes().map(id => typeDe(id).nom).join(", "), ouvrir: () => aller("ordre") },
       { nom: "Frise", choix: FRISES.map(f => [f.id, f.nom]), ...regl("frise", "horiz", () => { if (adresse.frise) { rendreEntete(); rendreContenu(); } }) },
       { nom: "Relief", sous: "jeux, en mosaïque", choix: [["penche", "Penché"], ["survol", "Survol"], ["non", "Non"]], ...regl("relief", "penche", v => { racine.relief = v; redresser(); }) },
       { nom: "Animations", choix: [["completes", "Complètes"], ["simples", "Simples"]], ...regl("animations", "completes", v => { racine.anim = v; }) },
@@ -2404,6 +2418,53 @@ function compteurHTML() {
     <div class="reg"><span>Images gardées</span><span class="val">${images}</span></div>
     <div class="reg"><span>Poids</span><span class="val">${poids} · ${partTexte} de l'espace gratuit</span></div></div>`;
 }
+// --- Réglages › Ordre des types (par appareil) ---
+function ouvrirOrdre() {
+  if ($("voile").querySelector(".ot-l.glisse")) return;
+  ouvrirVoile("ordre", estPC() ? "centre" : "plein", `<div class="fenetre regl" role="dialog" aria-label="Ordre des types">
+    <div class="fhd"><button class="btn-icone" data-action="fermer" aria-label="Retour">${ic("retour")}</button><h2>Ordre des types</h2></div>
+    <div class="groupe ot">${ordreTypes().map(id => `<div class="reg ot-l" data-ot="${id}">${ic(id)}<span class="ot-n">${typeDe(id).nom}</span><span class="sg-poignee" tabindex="0" role="button" aria-label="Déplacer ${typeDe(id).nom} (flèches haut et bas)">${ic("poignee")}</span></div>`).join("")}</div></div>`);
+}
+function poserOrdre(ids) {
+  changerReglage("ordreTypes", ids);
+  ordonnerTypes(); ouvrirOrdre(); rendreCote(); rendreOnglets();
+  if (adresse.frise) { rendreOutils(); rendreContenu(); }
+}
+// Lignes de même hauteur : la ligne suit le doigt, les autres s'écartent (transform), le DOM ne change qu'au lâcher
+document.addEventListener("pointerdown", e => {
+  const ligne = e.target.closest(".ot-l .sg-poignee")?.closest(".ot-l");
+  if (!ligne || e.button > 0 || ligne.parentElement.querySelector(".glisse")) return;
+  e.preventDefault();
+  const lignes = [...ligne.parentElement.children], de = lignes.indexOf(ligne), h = ligne.offsetHeight, y0 = e.clientY;
+  let vers = de;
+  ligne.classList.add("glisse");
+  const bouge = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    const dy = Math.max(-de * h, Math.min((lignes.length - 1 - de) * h, ev.clientY - y0));
+    ligne.style.transform = `translateY(${dy}px)`;
+    vers = de + Math.round(dy / h);
+    lignes.forEach((l, i) => { if (l !== ligne) l.style.transform = i > de && i <= vers ? `translateY(${-h}px)` : i < de && i >= vers ? `translateY(${h}px)` : ""; });
+  };
+  const fin = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    removeEventListener("pointermove", bouge); removeEventListener("pointerup", fin); removeEventListener("pointercancel", fin);
+    ligne.classList.remove("glisse");
+    const ids = lignes.map(l => l.dataset.ot);
+    if (ev.type === "pointerup") ids.splice(vers, 0, ids.splice(de, 1)[0]);
+    if (ev.type === "pointerup" && vers !== de) { poserOrdre(ids); vibrer(); } else lignes.forEach(l => { l.style.transform = ""; });
+  };
+  addEventListener("pointermove", bouge); addEventListener("pointerup", fin); addEventListener("pointercancel", fin);
+});
+document.addEventListener("keydown", e => {
+  const l = e.target.closest?.(".ot-l"), sens = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+  if (!l || !sens) return;
+  e.preventDefault();
+  const ids = ordreTypes(), id = l.dataset.ot, i = ids.indexOf(id), j = i + sens;
+  if (j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  poserOrdre(ids);
+  $("voile").querySelector(`[data-ot="${id}"] .sg-poignee`)?.focus();
+});
 function ouvrirSupports() {
   if ($("voile").querySelector(".supports")?.contains(document.activeElement)) return;
   ouvrirVoile("supports", estPC() ? "centre" : "plein", `<div class="fenetre regl supports" role="dialog" aria-label="Supports">
@@ -2696,7 +2757,7 @@ function majSaga(s) {
 }
 // Ordre manuel : glisser un titre par sa poignée (doigt ou souris)
 document.addEventListener("pointerdown", e => {
-  const p = e.target.closest(".sg-poignee");
+  const p = e.target.closest(".sg-t .sg-poignee");
   if (!p || e.button > 0) return;
   const ligne = p.closest(".sg-t"), boite = ligne.parentElement, s = sagaPar(boite.dataset.saga), f = boite.closest(".fenetre");
   if (!s) return;
@@ -2906,7 +2967,7 @@ function majTri() {
       <div class="puces tri-puces">${Object.entries(CHAMPS_TRI).map(([k, c]) => `<button class="puce" data-tri-champ="${k}" aria-pressed="${tri.champs.has(k)}">${c.nom}</button>`).join("")}</div>
       <p class="tri-compte">${n ? `${n} fiche${n > 1 ? "s" : ""} à compléter` : "Rien à compléter avec ces choix"}</p>
       <button class="btn pri tri-go" data-action="tri-go" ${n ? "" : "disabled"}>Commencer</button>
-      <p class="tri-aide">Note et date : seulement pour ce qui est vu ou abandonné (pas pour la watchlist ni les fiches en cours).</p>`;
+      <p class="tri-aide">Note et date : seulement pour ce qui est vu ou découvert (pas pour la watchlist ni les fiches en cours).</p>`;
     return;
   }
   if (tri.etape === "fin") {
@@ -3342,7 +3403,7 @@ const aVerifierListe = () => [...medias.values()].filter(m => m.aVerifier).sort(
 const ficheVer = () => ver && tri?.mode === "verifier" && tri.etape === "cartes" ? medias.get(ver.ids[ver.i]) || null : null;
 const MOTS_TYPES = { court: /^(courts?|court metrage|courts metrages|episode|anthologie)$/, film: /^films?$/, serie: /^(series?|serie tv|anime|animes)$/, jeu: /^(jeux?|jeu video|jeux video)$/, livre: /^(livres?|bd|manga|mangas|roman|comics?)$/ };
 const MOTS_STATUTS = [[/^(a voir|a jouer|a lire|watchlist|envie)$/, "avoir"], [/^(en cours|commence)$/, "encours"],
-  [/^(vus?|vues?|joues?|lus?|lues?|fini|finis?|termine)$/, "fini"], [/^(reserve|en reserve)$/, "reserve"], [/^(abandon|abandonne|abandonnee)$/, "abandon"]];
+  [/^(vus?|vues?|joues?|lus?|lues?|fini|finis?|termine)$/, "fini"], [/^(reserve|en reserve)$/, "reserve"], [/^(abandon|abandonnee?s?|decouverte?s?)$/, "abandon"]];
 // Une ligne de texte → les infos d'une fiche (ou null si illisible)
 function lireLigneVer(ligne) {
   const c = ligne.split("|").map(x => x.trim());
@@ -3785,7 +3846,7 @@ function menuTitre(ancre) {
   ancre.classList.add("ouvert");
   const vis = pagesDe(ui.type);
   ouvrirMenu(ancre, vis.map(i => ({
-    html: `<i class="dot" style="background:${couleurPage(i)}"></i><span>${nomPage(i, ui.type)}<small>${["+ en réserve", "", "+ abandonnés"][i]}</small></span>`, coche: i === ui.page
+    html: `<i class="dot" style="background:${couleurPage(i)}"></i><span>${nomPage(i, ui.type)}<small>${["+ en réserve", "", ui.type === "serie" ? "+ découvertes" : "+ découverts"][i]}</small></span>`, coche: i === ui.page
   })), k => allerPage(vis[k]), { classe: "menu-titre" });
 }
 document.addEventListener("pointerdown", e => {
@@ -4651,7 +4712,7 @@ async function importerExcel(champ) {
     // Onglet « Pas intéressés » (s'il existe dans le fichier : sinon on garde ceux de l'appli)
     const feuilleRejetes = classeur.getWorksheet("Pas intéressés");
     const rejetes = feuilleRejetes ? normaliserDonnees({ rejetes: lireFeuille(feuilleRejetes).filter(l => l["Titre"]).map(l => ({
-      type: (TYPES.find(x => simplifier(x.un) === simplifier(l["Type"])) || TYPES[1]).id, titre: l["Titre"], annee: l["Année"],
+      type: (TYPES.find(x => simplifier(x.un) === simplifier(l["Type"])) || typeDe("film")).id, titre: l["Titre"], annee: l["Année"],
       cat: CATEGORIES.find(c => c.nom === l["Catégorie"])?.id || l["Catégorie"], date: l["Rejeté le"]
     })) }).rejetes : null;
     // Les fiches qui ont le même type et le même titre gardent leur identifiant et leur miniature
@@ -4660,9 +4721,10 @@ async function importerExcel(champ) {
     const anciennes = new Map();
     [...medias.values()].forEach(m => { const k = cle(m.type, m.titre); anciennes.set(k, [...(anciennes.get(k) || []), m]); });
     const reprendre = k => (anciennes.get(k) || []).shift();
-    const typeDuTexte = t => (TYPES.find(x => simplifier(x.un) === simplifier(t) || simplifier(x.nom) === simplifier(t)) || TYPES[1]).id;
+    const typeDuTexte = t => (TYPES.find(x => simplifier(x.un) === simplifier(t) || simplifier(x.nom) === simplifier(t)) || typeDe("film")).id;
     const statutDuTexte = (t, type) => STATUTS.find(s => simplifier(nomStatut(s, type)) === simplifier(t))
-      || STATUTS.find(s => TYPES.some(x => simplifier(nomStatut(s, x.id)) === simplifier(t))) || "avoir";
+      || STATUTS.find(s => TYPES.some(x => simplifier(nomStatut(s, x.id)) === simplifier(t)))
+      || MOTS_STATUTS.find(([re]) => re.test(simplifier(t)))?.[1] || "avoir";   // anciens Excel : « Abandonné »
     const maintenant = Date.now();
     // Sagas : onglet « Sagas » (note, affiche) + colonne « Saga » des fiches. Une saga déjà là garde son identifiant.
     const sagasImport = [];

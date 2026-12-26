@@ -1,5 +1,9 @@
 # Médiathèque — journal des nouveautés
 
+## v0.21.3 — 2026-12-26
+- **« Abandonné » devient « / Découvert »** (en ocre) : pour ce que je connais sans l’avoir fait en entier (essayé, let’s play, étudié…). Les fiches gardent leur classement ; les anciens Excel restent importables. Le « / » est aussi dans les boutons d’ajout.
+- **Ordre des types** : Films, Séries, Jeux, Livres. Réglages › Affichage › Ordre des types pour le changer en glissant (réglage propre à chaque appareil).
+
 ## v0.21.2 — 2026-12-23
 - **Date de sortie en France** dans la fiche (films, jeux, séries, courts), trouvée toute seule à l’ajout. La toucher permet de la corriger ; une date tapée à la main n’est plus jamais changée par l’appli. Livres : l’année seule.
 - **Bien meilleure recherche** : cinéma en France (sinon streaming), jeux en Europe ou dans le monde, début des séries. Plus de date américaine, de festival ou de date abandonnée. En cas de doute sur le titre : rien plutôt qu’une date fausse.

@@ -47,7 +47,7 @@ function ligne(evs) {
 }
 
 // ---------- 2. Frise horizontale ----------
-function horizontale(evs, larg) {
+function horizontale(evs, larg, ordre) {
   const maintenant = new Date(), moisNow = maintenant.getFullYear() * 12 + maintenant.getMonth();
   // Blocs sans date : « Enfance » a sa colonne à part, tout à gauche ; « Adolescence » aussi,
   // sauf s'il y a des dates d'avant 2010 : il prend alors la place de décembre 2009
@@ -72,7 +72,7 @@ function horizontale(evs, larg) {
   }
   // Dans chaque piste, les titres d'un même mois s'empilent les uns sous les autres
   // Piste « Courts » seulement s'il y en a (pas de ligne vide sinon)
-  const types = ["jeu", "film", "serie", "livre", ...(evs.some(e => e.type === "court") ? ["court"] : [])];
+  const types = [...ordre, ...(evs.some(e => e.type === "court") ? ["court"] : [])];
   const H = 62;  // hauteur d'un étage (affiche + étoiles)
   const pistes = types.map(t => {
     const liste = evs.filter(e => e.type === t);
@@ -120,9 +120,9 @@ function mur(evs) {
 }
 
 // Dessine la frise demandée (les événements doivent être triés du plus récent au plus ancien)
-export function dessinerFrise(style, evs, { pc = false } = {}) {
+export function dessinerFrise(style, evs, { pc = false, types = ["film", "serie", "jeu", "livre"] } = {}) {
   if (!evs.length) return `<div class="vide-page">Rien dans la frise pour l'instant : ajoute une date « Vu » dans une fiche.</div>`;
-  if (style === "horiz") return horizontale([...evs].reverse(), pc ? 74 : 58);
+  if (style === "horiz") return horizontale([...evs].reverse(), pc ? 74 : 58, types);
   if (style === "mur") return mur(evs);
   return ligne(evs);
 }
