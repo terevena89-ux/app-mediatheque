@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.21.9";
+const VERSION = "v0.21.10";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 // Ordre de départ ; trié sur place par ordonnerTypes() (Réglages › Affichage › Ordre des types)

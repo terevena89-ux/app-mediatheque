@@ -1,5 +1,8 @@
 # Médiathèque — journal des nouveautés
 
+## v0.21.10 — 2026-12-26
+- Corrigé sur PC : les piles de sagas ne débordent plus sur la ligne suivante, à tous les niveaux de zoom ; les grandes affiches et la barre de progression non plus.
+
 ## v0.21.9 — 2026-12-26
 - **Tris revus, page par page** : À voir = Titre (par défaut), Date de sortie ou Date d'ajout ; Vus = Dernier vu (par défaut), Titre, Note, Date de sortie ou Date d'ajout ; En cours = toujours par titre.
 - « Année » et « Date de sortie » ne font plus qu'un : sans date précise, l'année sert.

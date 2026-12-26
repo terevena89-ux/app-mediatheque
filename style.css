@@ -875,9 +875,10 @@ body.pc .liste.z0 { --jz: 1.4; }
 body.pc .liste.z2 { --jz: .75; }
 body.pc .liste.z3 { --jz: .75; }
 body.pc .liste .it { height: max(32px, calc(39px * var(--jq, 1) * var(--jz) + 6px)); padding: 0 8px; }
-body.pc .liste .it .vg { width: calc(26px * var(--jq, 1) * var(--jz)); height: calc(39px * var(--jq, 1) * var(--jz)); }
+/* (.liste.liste : passe devant les tailles fixes z0 / z2 du téléphone) */
+body.pc .liste.liste .it .vg { width: calc(26px * var(--jq, 1) * var(--jz)); height: calc(39px * var(--jq, 1) * var(--jz)); }
 body.pc .liste.compacte .it { height: max(28px, calc(27px * var(--jq, 1) * var(--jz) + 5px)); }
-body.pc .liste.compacte .it .vg { width: calc(18px * var(--jq, 1) * var(--jz)); height: calc(27px * var(--jq, 1) * var(--jz)); }
+body.pc .liste.liste.compacte .it .vg { width: calc(18px * var(--jq, 1) * var(--jz)); height: calc(27px * var(--jq, 1) * var(--jz)); }
 /* PC : 2 colonnes dès que la zone de liste est assez large (fiche ouverte à côté = une seule) */
 body.pc #contenu { container: contenu / inline-size; }
 @container contenu (min-width: 860px) {
@@ -967,6 +968,13 @@ body.pc .pile-btn { height: 28px; box-shadow: none; border: 1px solid var(--line
 .compacte .pile-vg, .liste.z2 .pile-vg, .liste.z3 .pile-vg { width: 32px; height: 40px; }
 .compacte .pile-vg .vg, .liste.z2 .pile-vg .vg, .liste.z3 .pile-vg .vg { width: 26px; height: 36px; top: 3px; }
 .compacte .pile-vg::before, .compacte .pile-vg::after, .liste.z2 .pile-vg::before, .liste.z2 .pile-vg::after, .liste.z3 .pile-vg::before, .liste.z3 .pile-vg::after { width: 26px; height: 36px; }
+/* PC : la pile a la hauteur exacte de la ligne à chaque niveau de zoom ; elle déborde dans l'écart avec le titre (textes alignés) */
+body.pc .liste { --ph: calc(39px * var(--jq, 1) * var(--jz)); }
+body.pc .liste.compacte { --ph: calc(27px * var(--jq, 1) * var(--jz)); }
+body.pc .liste .it.pile .pile-vg { width: calc(var(--ph) * 2 / 3 + 6px); height: var(--ph); margin-right: -6px; }
+body.pc .liste .it.pile .pile-vg .vg, body.pc .liste .it.pile .pile-vg::before, body.pc .liste .it.pile .pile-vg::after { width: calc((var(--ph) - 4px) * 2 / 3); height: calc(var(--ph) - 4px); }
+body.pc .liste .it.pile .pile-vg .vg { top: 4px; }
+body.pc .liste.z2 .prog, body.pc .liste.z3 .prog { display: none; }
 .liste.z3 .pile-bloc, .liste.z3 .sous { grid-column: 1 / -1; }
 /* Petite barre « où j'en suis » (une case par tome) et bandeau des saisons (une case par saison) */
 .prog, .bandeau { display: flex; gap: 2px; margin-top: 4px; max-width: 160px; }
