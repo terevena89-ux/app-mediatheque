@@ -1,5 +1,9 @@
 # Médiathèque — journal des nouveautés
 
+## v0.21.11 — 2026-12-26
+- **Dates de visionnage, du jour X au jour Y** : dans la grille, 1re touche = jour de début, 2e = jour de fin, 3e = on recommence ; les jours entre les deux sont colorés. Changer de mois garde le jour de début.
+- La case à taper comprend aussi « du 3 au 18 décembre 2026 », « 3 - 18 déc 26 » et « 3/12/26 - 18/12/26 ».
+
 ## v0.21.10 — 2026-12-26
 - Corrigé sur PC : les piles de sagas ne débordent plus sur la ligne suivante, à tous les niveaux de zoom ; les grandes affiches et la barre de progression non plus.
 

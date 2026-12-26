@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.21.10";
+const VERSION = "v0.21.11";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 // Ordre de départ ; trié sur place par ordonnerTypes() (Réglages › Affichage › Ordre des types)
@@ -1440,7 +1440,7 @@ function ficheHTML(m) {
 const ICONE_STATUT = { avoir: "savoir", encours: "sencours", fini: "ok", reserve: "boite", abandon: "barre" };
 
 // --- Saisir une date ou une période (fiche, saisons et mode Trier) ---
-// Grille : bandeau d'années + 12 mois ; 1re touche = début, 2e = fin (période). Case à taper en haut.
+// Grille : bandeau d'années + 12 mois (+ jours) ; 1re touche = début, 2e = fin (période), mois comme jours. Case à taper en haut.
 // État : { de, a : bouts ("2023", "2023-10", "2023-10-12" ; a vide = date seule), an : année de la grille,
 //   clic : 1 = la prochaine touche donne la fin, ouvert : « en cours », jour / saisons : rangées dépliées,
 //   texte : ce qui est tapé, remplace : n° du passage modifié }
@@ -1460,15 +1460,25 @@ function lirePeriode(e) {
   if (valeurBout(a) < valeurBout(de)) [de, a] = [a, de];
   return `${de}/${a}`;
 }
-// Texte tapé : tout ce que lit l'import Excel, plus « mars 24 », « 3/24 », « 12/03/2024 », « oct - déc 23 »
+// Texte tapé : tout ce que lit l'import Excel, plus « mars 24 », « 3/24 », « 12/03/2024 », « oct - déc 23 »,
+// « du 3 au 18 déc 26 », « 3/12 - 18/12/26 » (début incomplet : complété par la fin)
 function lireSaisie(t) {
   const an = y => y.length === 2 ? (+y <= new Date().getFullYear() % 100 ? 2000 : 1900) + +y : +y;
-  let s = simplifier(t).replace(/\s+/g, " ").trim(), m;
+  const bout = x => {
+    let m;
+    if ((m = /^(\d{1,2})[/.](\d{1,2})[/.](\d{2}|\d{4})$/.exec(x))) return `${an(m[3])}-${deuxChiffres(+m[2])}-${deuxChiffres(+m[1])}`;
+    if ((m = /^(\d{1,2})[/.](\d{2}|\d{4})$/.exec(x))) return `${an(m[2])}-${deuxChiffres(+m[1])}`;
+    return x.replace(/([a-z.]) (\d{2})$/, (_, l, y) => `${l} ${an(y)}`);
+  };
+  const s = simplifier(t).replace(/\s+/g, " ").trim().replace(/^du /, "").replace(/\b1er\b/g, "1")
+    .replace(/^(\d{1,2}) ?[-–] ?(\d{1,2}) (?=[a-z])/, "$1 → $2 ").replace(/ (?:-|–|a|au|jusqu'a) /g, " → ");
   if (!s) return "";
-  if ((m = /^(\d{1,2})[/.](\d{1,2})[/.](\d{2}|\d{4})$/.exec(s))) s = `${an(m[3])}-${deuxChiffres(+m[2])}-${deuxChiffres(+m[1])}`;
-  else if ((m = /^(\d{1,2})[/.](\d{2}|\d{4})$/.exec(s))) s = `${an(m[2])}-${deuxChiffres(+m[1])}`;
-  else s = s.replace(/ (?:-|–|a|au|jusqu'a) /g, " → ").replace(/([a-z.]) (\d{2})(?= →|$)/g, (_, l, y) => `${l} ${an(y)}`);
-  const v = dateDuTexte(s);
+  const l = s.split(" → ");
+  if (l.length === 2) {
+    const fin = boutDuTexte(bout(l[1]).replace(/\./g, "")), m = /^(\d{1,2})(?:[/.](\d{1,2}))?$/.exec(l[0]);
+    if (m && fin.length === 10 && (!m[2] || +m[2] <= 12)) l[0] = `${fin.slice(0, 4)}-${m[2] ? deuxChiffres(+m[2]) : fin.slice(5, 7)}-${deuxChiffres(+m[1])}`;
+  }
+  const v = dateDuTexte(l.map(bout).join(" → "));
   return v && !estBloc(v) && dateValide(v) ? v : "";
 }
 // Affichage court des dates (pastilles) : « oct. – déc. 2023 », « déc. 24 – févr. 25 », « depuis sept. 2026 »
@@ -1517,9 +1527,13 @@ function corpsPeriode(e, ou) {
   const cible = bout(e.a) != null ? "a" : bout(e.de) != null ? "de" : "";
   let jours = "";
   if (e.jour && cible) {
-    const mo = lireBout(e[cible]).mois, an = Math.floor(mo / 12), n = new Date(an, mo % 12 + 1, 0).getDate(), j = lireBout(e[cible]).jour;
+    const mo = lireBout(e[cible]).mois, an = Math.floor(mo / 12), n = new Date(an, mo % 12 + 1, 0).getDate();
     const auj = new Date(), dernier = mo === maintenant ? auj.getDate() : n;
-    jours = `<div class="per-jours">${Array.from({ length: n }, (_, i) => `<button data-per-jour="${i + 1}" data-ou="${ou}" class="${j === i + 1 ? "bout" : ""}" ${i + 1 > dernier ? "disabled" : ""}>${i + 1}</button>`).join("")}</div>`;
+    // Colorés seulement quand la période est complète (fin au jour près, ou « Depuis… »)
+    const num = b => { const d = lireBout(b); return d.mois * 32 + (d.jour || 0); }, bs = [e.de, e.a].filter(b => b.length === 10).map(num);
+    const plein = e.a.length === 10 || (e.ouvert && !e.a), x = num(e.de), y = e.a ? num(e.a) : Infinity;
+    const clsJour = i => bs.includes(mo * 32 + i) ? "bout" : plein && i <= dernier && mo * 32 + i > Math.min(x, y) && mo * 32 + i < Math.max(x, y) ? "dans" : "";
+    jours = `<div class="per-jours ${e.ouvert ? "ouvert" : ""}">${Array.from({ length: n }, (_, i) => `<button data-per-jour="${i + 1}" data-ou="${ou}" class="${clsJour(i + 1)}" ${i + 1 > dernier ? "disabled" : ""}>${i + 1}</button>`).join("")}</div>`;
   }
   // (plus de boutons « Toute l'année » ni « Saisons » : « 2019 » ou « été 2023 » se tapent dans la case)
   return `<div class="per-ans" id="per-ans-${ou}">${ans.map(y => `<button data-per-an="${y}" data-ou="${ou}" class="${y === e.an ? "on" : anDans(y) ? "dans" : ""}">${y}</button>`).join("")}</div>
@@ -1566,10 +1580,22 @@ function majResPeriode(ou) {
 function toucherBout(e, b) {
   if (e.ouvert) Object.assign(e, { de: b, a: "", clic: 0 });
   else if (!e.clic || !e.de) Object.assign(e, { de: b, a: "", clic: 1 });
+  // Jour de début déjà choisi : le mois sert à aller chercher le jour de fin (remis dans l'ordre au choix du jour)
+  else if (e.de.length === 10 && e.jour) e.a = e.de.startsWith(b) ? "" : b;
   else {
     if (b !== e.de) { e.a = b; if (valeurBout(e.a) < valeurBout(e.de)) [e.de, e.a] = [e.a, e.de]; }
     e.clic = 0;
   }
+}
+// Une touche sur un jour (du mois affiché) : 1re = début, 2e = fin, 3e = on recommence
+function toucherJour(e, n) {
+  const jour = `${(e.a.length >= 7 ? e.a : e.de).slice(0, 7)}-${deuxChiffres(n)}`;
+  if (e.ouvert) { e.de = jour; return; }
+  if (e.a.length === 7 || (e.clic && !e.a && e.de.length === 10)) {
+    e.a = jour === e.de ? "" : jour;
+    if (e.a && valeurBout(e.a) < valeurBout(e.de)) [e.de, e.a] = [e.a, e.de];
+    e.clic = 0;
+  } else Object.assign(e, { de: jour, a: "", clic: 1 });
 }
 function clicPeriode(el, d) {
   const ou = d.ou, e = etatPer(ou);
@@ -1590,10 +1616,7 @@ function clicPeriode(el, d) {
     e.ouvert = !e.ouvert;
     if (e.ouvert) { e.a = ""; e.clic = 0; if (!e.de) { e.de = moisActuel(); e.an = new Date().getFullYear(); } }
   }
-  else if (d.perJour) {
-    const k = e.a && e.a.length >= 7 ? "a" : "de";
-    e[k] = `${e[k].slice(0, 7)}-${deuxChiffres(+d.perJour)}`;
-  }
+  else if (d.perJour) toucherJour(e, +d.perJour);
   majPeriode(ou);
   if (e.an !== anAvant && !d.perAn) centrerAn(ou);
   if (d.perAn) centrerAn(ou);

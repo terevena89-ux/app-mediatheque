@@ -352,12 +352,12 @@ body.tel .panneau { display: none; }
 .per-mois button, .per-jours button { height: 36px; border-radius: 4px; background: var(--surface); font-size: 13px; text-align: center; box-shadow: 0 1px 1px rgba(var(--oc, 0, 0, 0), .06); transition: background-color .2s, color .2s, transform .38s var(--ressort); }
 .per-jours { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
 .per-jours button { height: 30px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.per-mois button.dans { background: var(--acc-soft); }
+.per-mois button.dans, .per-jours button.dans { background: var(--acc-soft); }
 .per-mois button.bout, .per-jours button.bout { background: var(--acc); color: var(--acc-ink); font-weight: 700; }
 .per-mois button:disabled, .per-jours button:disabled { background: none; box-shadow: none; color: var(--faint); }
 /* « Depuis… » activé : la grille passe à la couleur « en cours » */
-.per-mois.ouvert button.dans { background: color-mix(in srgb, var(--st-encours) 14%, var(--surface)); }
-.per-mois.ouvert button.bout { background: var(--st-encours); color: #fff; }
+.per-mois.ouvert button.dans, .per-jours.ouvert button.dans { background: color-mix(in srgb, var(--st-encours) 14%, var(--surface)); }
+.per-mois.ouvert button.bout, .per-jours.ouvert button.bout { background: var(--st-encours); color: #fff; }
 .per-mois button:active, .per-jours button:active, .per-ans button:active, .per-lien:active, .per-depuis:active { transform: scale(.97); transition-duration: .08s; }
 .per-liens { display: flex; flex-wrap: wrap; gap: 4px; }
 .per-lien { height: 28px; padding: 0 10px; border-radius: 14px; color: var(--acc); font-size: 12.5px; font-weight: 500; transition: background-color .2s, transform .38s var(--ressort); }
