@@ -31,7 +31,7 @@ import { CATEGORIES } from "./decouvrir.js";
 
 // ---------- 1. Réglages de base, mots, petits outils ----------
 
-const VERSION = "v0.21.11";
+const VERSION = "v0.21.12";
 const NOM_APPLI = "app-mediatheque";   // nom du dossier dans Firestore et des fichiers Excel
 
 // Ordre de départ ; trié sur place par ordonnerTypes() (Réglages › Affichage › Ordre des types)
@@ -4046,8 +4046,8 @@ function choixDateStatut(titre, type, statut) {
     <p>« ${echapper(titre)} » passe en <b style="color:var(--st-${statut})">${echapper(nomStatut(statut, type))}</b>.</p>
     <div class="pop-choix">
       <button class="btn pri" data-choix="recent">${ic("calendrier", "s")}Récemment…</button>
-      <button class="btn doux" data-choix="autre">Autre date…</button>
-      <button class="btn" data-choix="non">Non, sans date</button>
+      <button class="btn doux" data-choix="autre">${ic("crayon", "s")}Autre date…</button>
+      <button class="btn contour" data-choix="non">${ic("sablier", "s")}Compléter la date plus tard</button>
       <button class="btn lien rouge-txt" data-pop-fermer>Annuler</button></div>`, { classe: "pop-question", titre: "Ajouter une date ?" });
 }
 // Après le choix : « Récemment… » ou la grille des dates. Les fermer sans choisir = sans date

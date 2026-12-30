@@ -811,6 +811,11 @@ body.pc .pastille-st { height: 40px; font-size: 13.5px; }
 .btn.doux { background: var(--acc-soft); color: var(--acc); box-shadow: none; }
 .btn.lien { background: none; box-shadow: none; }
 .rouge-txt { color: var(--alerte); }
+.pop-question .pop-tete { margin-bottom: 2px; }
+.pop-question p { margin: 0 0 14px; }
+.pop-question .pop-choix .btn { border-radius: 12px; }
+.pop-question .btn.contour { background: none; box-shadow: none; border: 1px solid var(--line); color: var(--muted); }
+.pop-question .pop-choix .btn.lien { height: 34px; font-size: 13.5px; }
 /* « Récemment… » : 2 semaines du lundi au dimanche */
 .pop-rec .rec-mode { margin-bottom: 10px; }
 .pop-rec .rec-mode button[aria-pressed="true"] { background: var(--st-fini); color: #fff; }

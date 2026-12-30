@@ -1,5 +1,8 @@
 # Médiathèque — journal des nouveautés
 
+## v0.21.12 — 2026-12-30
+- « Ajouter une date ? » : « Non, sans date » devient **« Compléter la date plus tard »**, et la fenêtre est un peu plus soignée.
+
 ## v0.21.11 — 2026-12-26
 - **Dates de visionnage, du jour X au jour Y** : dans la grille, 1re touche = jour de début, 2e = jour de fin, 3e = on recommence ; les jours entre les deux sont colorés. Changer de mois garde le jour de début.
 - La case à taper comprend aussi « du 3 au 18 décembre 2026 », « 3 - 18 déc 26 » et « 3/12/26 - 18/12/26 ».
